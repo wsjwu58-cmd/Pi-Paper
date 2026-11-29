@@ -20,8 +20,6 @@ const REQUIREMENTS = ['--app', '--output']
 const COMPONENT_CHECKBOX_SELECTOR = 'input[type=checkbox][aria-label^="选择组件 "]'
 let arrangeDetail = 'none'
 let arrangeFacts = null
-const labels = ['读取画布', '编辑画布', '准备生成', '读取任务', '读取媒体', '读取模型配置', '配置模型']
-
 function argumentsFrom(argv) {
   const values = {}
   for (let i = 0; i < argv.length;) {
@@ -156,9 +154,9 @@ async function anchor(cdp, href) {
   await until(cdp, `Boolean(document.querySelector(${selector}))`)
   await cdp.evaluate(`document.querySelector(${selector}).click(); true`)
 }
-async function checkTasksAndMcp(cdp, projectId) {
+async function checkTasksAndMcp(cdp, projectId, mcp = { enabled: false, clientCount: 0 }) {
   const result = await cdp.evaluate(`Promise.all([window.vibepaperDesktop.listTasks(${JSON.stringify(projectId)}), window.vibepaperDesktop.getMcpState()]).then(([tasks, state]) => ({ taskCount: tasks.length, enabled: state.enabled, clientCount: state.clients.length }))`)
-  assert.deepEqual(result, { taskCount: 0, enabled: false, clientCount: 0 })
+  assert.deepEqual(result, { taskCount: 0, ...mcp })
   return result
 }
 async function graph(cdp, project) {
@@ -603,31 +601,31 @@ async function main() {
     await sleep(600)
     await capture(cdp, '03-canvas-applied.png')
     report.checks.canvas = { nodes: 7, edges: 6, topologyValidated: true }
-    stage = 'connector-scope-prefill'
+    stage = 'connector-enable'
     await button(cdp, '返回画布展示')
     await until(cdp, "location.pathname === '/workspace'")
     await anchor(cdp, '/marketplace')
     await openPackage(cdp, 'MCP 与本地工具连接')
     await selectOnly(cdp, 'Codex 画布连接', 2)
     checkSelection(await marketplaceState(cdp, project.projectId, 'vibepaper-connectors'), 'codex-canvas', ['codex-canvas', 'local-text-tool'])
-    await button(cdp, '检查 MCP 授权范围')
-    await until(cdp, "location.pathname === '/settings/mcp' && document.querySelector('[role=status]')?.innerText.includes('已从已安装的连接器预填')")
-    const scope = await cdp.evaluate(`(() => {
-      const labels = ${JSON.stringify(labels)}
-      const state = labels.map(name => {
-        const label = Array.from(document.querySelectorAll('label')).find(el => el.querySelector('span > span')?.innerText === name)
-        const input = label?.querySelector('input[type=checkbox]')
-        return input ? { name, checked: input.checked } : null
-      })
-      const client = Array.from(document.querySelectorAll('label')).find(el => el.innerText.includes('客户端'))?.querySelector('select')?.value
-      return { client, state, toggle: document.querySelector('[data-testid=mcp-enabled-toggle]')?.getAttribute('aria-pressed') }
-    })()`)
-    assert.equal(scope.client, 'codex')
-    assert.equal(scope.toggle, 'false')
-    assert.deepEqual(scope.state, labels.map((name, i) => ({ name, checked: i < 2 })))
-    await checkTasksAndMcp(cdp, project.projectId)
+    await button(cdp, '开启')
+    await until(cdp, "location.pathname === '/marketplace' && document.body.innerText.includes('已开启全部权限')")
+    const scope = await cdp.evaluate(`window.vibepaperDesktop.getMcpState().then(state => ({
+      enabled: state.enabled,
+      permissions: state.clients[0]?.permissions ?? [],
+      mediaTypes: state.clients[0]?.mediaTypes ?? [],
+      providerCount: state.clients[0]?.providerGrants.length,
+      providers: state.providers.length,
+    }))`)
+    assert.equal(scope.enabled, true)
+    for (const permission of ['canvas.read', 'canvas.write', 'generation.propose', 'task.read', 'media.read', 'provider.read', 'provider.configure']) {
+      assert.ok(scope.permissions.includes(permission), permission)
+    }
+    for (const mediaType of ['image', 'video', 'audio', 'text']) assert.ok(scope.mediaTypes.includes(mediaType), mediaType)
+    assert.equal(scope.providerCount, scope.providers)
+    await checkTasksAndMcp(cdp, project.projectId, { enabled: true, clientCount: 1 })
     await capture(cdp, '04-mcp-prefill.png')
-    report.checks.mcp = { prefilledClient: 'codex', prefilledPermissions: ['canvas.read', 'canvas.write'], enabled: false, clients: 0, tasks: 0 }
+    report.checks.mcp = { client: 'codex', permissions: 'all', enabled: true, clients: 1, tasks: 0 }
     stage = 'first-normal-exit'
     report.checks.firstExit = await closeNormally(active)
     active = null
@@ -643,9 +641,9 @@ async function main() {
     assert.equal(await graph(cdp, project), originalFingerprint)
     checkSelection(await marketplaceState(cdp, project.projectId, 'vibepaper-product-studio'), 'product-workflow', ['product-workflow', 'neutral-background', 'studio-prompt', 'studio-image', 'product-shooting'])
     checkSelection(await marketplaceState(cdp, project.projectId, 'vibepaper-connectors'), 'codex-canvas', ['codex-canvas', 'local-text-tool'])
-    await checkTasksAndMcp(cdp, project.projectId)
+    await checkTasksAndMcp(cdp, project.projectId, { enabled: true, clientCount: 1 })
     await capture(cdp, '06-reopened-canvas.png')
-    report.checks.restart = { graphUnchanged: true, nodes: 7, edges: 6, installedComponentsPreserved: true, mcpEnabled: false, clients: 0, tasks: 0 }
+    report.checks.restart = { graphUnchanged: true, nodes: 7, edges: 6, installedComponentsPreserved: true, mcpEnabled: true, clients: 1, tasks: 0 }
     const baseline = await canvasDetails(cdp, project)
     const baseIds = baseline.nodes.map(node => node.id)
     assert.equal(fingerprintSubset(baseline, baseIds), originalFingerprint)
@@ -674,7 +672,7 @@ async function main() {
       requireCheck(creativeComponents.some(component => component.id === id && component.installed && component.enabled))
     }
     assert.equal(creativeComponents.filter(component => component.installed).length, 3)
-    await checkTasksAndMcp(cdp, project.projectId)
+    await checkTasksAndMcp(cdp, project.projectId, { enabled: true, clientCount: 1 })
     await button(cdp, '返回画布')
     await until(cdp, "location.pathname.startsWith('/canvas/') && Boolean(document.querySelector('[data-testid=mcp-canvas-page] .react-flow'))")
     stage = 'select-marketplace-skill'
@@ -686,7 +684,7 @@ async function main() {
     await capture(cdp, '07-marketplace-skill.png')
     await button(cdp, '应用', true)
     await until(cdp, "Boolean(document.querySelector('form span[title=商品棚拍策划]'))")
-    await checkTasksAndMcp(cdp, project.projectId)
+    await checkTasksAndMcp(cdp, project.projectId, { enabled: true, clientCount: 1 })
     await button(cdp, 'Agent')
     report.checks.skill = { installed: true, source: 'marketplace', selectableInAgent: true }
     stage = 'marketplace-asset-import'
@@ -705,7 +703,7 @@ async function main() {
     const [sourceBefore] = await imageMetadata(cdp, [sourceAssetId])
     requireCheck(sourceBefore.width >= 2 && sourceBefore.height >= 2)
     assert.equal(fingerprintSubset(afterImport, baseIds), originalFingerprint)
-    await checkTasksAndMcp(cdp, project.projectId)
+    await checkTasksAndMcp(cdp, project.projectId, { enabled: true, clientCount: 1 })
     report.checks.asset = { importedPng: true, width: sourceBefore.width, height: sourceBefore.height }
     stage = 'crop-marketplace-source'
     await until(cdp, `Boolean(document.querySelector(${JSON.stringify(`.react-flow__node[data-id="${sourceId}"]`)}))`)
@@ -747,7 +745,7 @@ async function main() {
     })
     assert.deepEqual(cropImages.map(({ width, height }) => ({ width, height })), expectedSizes)
     assert.equal(fingerprintSubset(cropped, baseIds), originalFingerprint)
-    await checkTasksAndMcp(cdp, project.projectId)
+    await checkTasksAndMcp(cdp, project.projectId, { enabled: true, clientCount: 1 })
     await button(cdp, '聚焦视图')
     await sleep(600)
     await capture(cdp, '09-crop-result.png')
@@ -767,7 +765,7 @@ async function main() {
     await selectTwoNodes(cdp, selectedIds)
     const arrangedPositions = await arrangeSelected(cdp, project, selectedIds, '纵向分镜排列', '纵向', 28,
       () => capture(cdp, '10-vertical-confirmation.png'))
-    await checkTasksAndMcp(cdp, project.projectId)
+    await checkTasksAndMcp(cdp, project.projectId, { enabled: true, clientCount: 1 })
     await button(cdp, '聚焦视图')
     await sleep(600)
     await capture(cdp, '11-vertical-result.png')
@@ -796,7 +794,7 @@ async function main() {
     const restoredMedia = await imageMetadata(cdp, [sourceAssetId, ...cropAssetIds])
     assert.deepEqual(restoredMedia.map(({ width, height, sha256 }) => ({ width, height, sha256 })), [sourceAfter, ...cropImages].map(({ width, height, sha256 }) => ({ width, height, sha256 })))
     await until(cdp, `window.vibepaperDesktop.listAgentSkills(${JSON.stringify(project.projectId)}).then(result => result.items.some(skill => skill.name === '商品棚拍策划' && skill.enabled && skill.source === 'marketplace'))`)
-    await checkTasksAndMcp(cdp, project.projectId)
+    await checkTasksAndMcp(cdp, project.projectId, { enabled: true, clientCount: 1 })
     await button(cdp, '聚焦视图')
     await sleep(600)
     await capture(cdp, '12-extended-reopened.png')

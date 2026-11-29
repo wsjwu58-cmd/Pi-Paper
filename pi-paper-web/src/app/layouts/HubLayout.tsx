@@ -1,7 +1,7 @@
 import { t as uiText, useUiLanguage } from '@/lib/i18n'
 import { useEffect } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { ArrowLeft, Bot, Clock, LayoutGrid, Puzzle, Settings2 } from 'lucide-react'
+import { ArrowLeft, Clock, LayoutGrid, Puzzle, Settings2 } from 'lucide-react'
 import { PillNav } from '@/components/ui/PillNav'
 import { isDesktopRuntime } from '@/features/canvas/canvasPort'
 import { ThemeToggle } from '@/components/ui/ThemeToggle'
@@ -55,7 +55,6 @@ export function HubLayout() {
                 { to: '/history', label: uiText("历史记录"), icon: Clock },
                 { to: '/marketplace', label: uiText("插件市场"), icon: Puzzle },
                 { to: '/settings/providers', label: uiText("API 配置"), icon: Settings2 },
-                { to: '/settings/mcp', label: uiText("外部 Agent"), icon: Bot },
               ].map((item) => <NavLink key={item.to} to={item.to} className={({ isActive }) => `flex items-center gap-3 rounded-xl px-3 py-3 text-[15px] transition ${isActive ? 'bg-[#e9eef7] font-semibold text-[#173f85]' : 'text-[#526079] hover:bg-[#edf1f7]'}`}><item.icon size={20} />{item.label}</NavLink>)}
             </nav>
             <p className="mt-auto px-3 pt-10 text-xs leading-5 text-[#8490a3]">{uiText("本地项目 · 官方模型连接")}</p>

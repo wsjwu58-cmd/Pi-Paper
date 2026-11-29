@@ -15,7 +15,6 @@ import { AnnouncementsPage } from '@/features/announcements/AnnouncementsPage'
 import { AdminPage } from '@/features/admin/AdminPage'
 import { CanvasPage } from '@/features/canvas/CanvasPage'
 import { ProviderConfigurationPage } from '@/features/providers/ProviderConfigurationPage'
-import { DesktopMcpSettingsPage } from '@/features/mcp/DesktopMcpSettingsPage'
 import { MarketplacePage } from '@/features/marketplace/MarketplacePage'
 import { Spinner } from '@/components/ui/Spinner'
 import { isDesktopRuntime } from '@/features/canvas/canvasPort'
@@ -50,7 +49,7 @@ export function AppRouter() {
           <Route path="/history" element={<HistoryPage />} />
           <Route path="/marketplace" element={<MarketplacePage />} />
           <Route path="/settings/providers" element={<ProviderConfigurationPage />} />
-          <Route path="/settings/mcp" element={<DesktopMcpSettingsPage />} />
+          <Route path="/settings/mcp" element={<Navigate to="/marketplace" replace />} />
         </Route>
         <Route path="/canvas/:canvasId" element={<CanvasPage />} />
         <Route path="*" element={<Navigate to="/workspace" replace />} />
