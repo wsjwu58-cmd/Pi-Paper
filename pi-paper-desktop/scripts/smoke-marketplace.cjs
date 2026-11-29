@@ -104,11 +104,16 @@ async function main() {
   await clickButton('MCP 与本地工具连接')
   await selectComponents(require(path.join(appRoot, 'src/marketplace-connector-example.cjs')).components)
   await clickButton('安装所选组件')
-  await clickButton('检查 MCP 授权范围')
-  await until("location.pathname === '/settings/mcp' && document.body.innerText.includes('已从已安装的连接器预填')")
+  await clickButton('开启')
+  await until("document.body.innerText.includes('已开启全部权限')")
   const mcp = await evaluate('window.vibepaperDesktop.getMcpState()')
-  assert.equal(mcp.enabled, false)
-  assert.equal(mcp.clients.length, 0)
+  assert.equal(mcp.enabled, true)
+  assert.equal(mcp.clients.length, 1)
+  for (const permission of ['canvas.read', 'canvas.write', 'generation.propose', 'task.read', 'media.read', 'provider.read', 'provider.configure']) {
+    assert.ok(mcp.clients[0].permissions.includes(permission), permission)
+  }
+  for (const mediaType of ['image', 'video', 'audio', 'text']) assert.ok(mcp.clients[0].mediaTypes.includes(mediaType), mediaType)
+  assert.equal(mcp.clients[0].providerGrants.length, mcp.providers.length)
   await window.loadURL('vibe://app/marketplace')
   await clickButton('创作工作室')
   const creativeComponents = require(path.join(appRoot, 'src/marketplace-creative-example.cjs')).components
@@ -197,7 +202,7 @@ async function main() {
   await evaluate(`${nodeCard}.querySelector('button').click()`)
   await until(`${readCanvas}.then(canvas => canvas.nodes.some(node => node.data.node.params.nodeDefinition?.ref?.componentId === 'studio-image'))`)
   assert.deepEqual(await evaluate(`window.vibepaperDesktop.listTasks(${pid})`), [])
-  console.log('PASS: standalone Skill import, scoped MCP prefill without grants, product studio components, local asset and preset, editable poster and PNG on canvas, storyboard CSV, director and custom node creation from the plugin panel and saved scene and motion; zero generation tasks.')
+  console.log('PASS: standalone Skill import, one-click MCP enable with all permissions, product studio components, local asset and preset, editable poster and PNG on canvas, storyboard CSV, director and custom node creation from the plugin panel and saved scene and motion; zero generation tasks.')
   app.quit()
 }
 main().catch(async error => {

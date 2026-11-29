@@ -10,6 +10,7 @@ import { OnlineCatalog, catalogText } from './OnlineCatalog'
 
 import { PresetPreferences } from './PresetPreferences'
 import { LocalMcpConnectorPanel } from './LocalMcpConnectorPanel'
+import { McpClientConnectPanel } from './McpClientConnectPanel'
 import { NodeDefinitionEditor } from './NodeDefinitionEditor'
 import { ModelCapabilityPreview } from './ModelCapabilityPreview'
 import { basicNodeCatalog } from '@/features/canvas/nodeDefinitionCatalog'
@@ -303,7 +304,7 @@ export function MarketplacePage() {
                 {component.type === 'connector' && component.installed && component.enabled && project && (
                   component.data.kind === 'local-mcp'
                     ? <LocalMcpConnectorPanel projectId={project.projectId} packageId={detail.id} componentId={component.id} />
-                    : <Button variant="ghost" onClick={() => navigate('/settings/mcp', { state: { marketplaceConnector: { projectId: project.projectId, packageId: detail.id, componentId: component.id } } })}>{uiText('检查 MCP 授权范围')}</Button>
+                    : <McpClientConnectPanel clientName={component.data.clientName} />
                 )}
                 </div>
               ))}
@@ -420,7 +421,7 @@ export function ComponentPreview({ component, projectId }: { component: Marketpl
     </svg>
   }
   if (component.type === 'connector') return <p className={contentClass}>{component.data.kind === 'mcp-client'
-    ? uiText('为 {0} 预填授权范围：{1}。在 MCP 设置中检查并保存。', { 0: component.data.clientName, 1: component.data.permissions.join(', ') })
+    ? uiText('安装并启用后，点击开启即可连接 {0}，并默认授予当前画布的全部权限。', { 0: component.data.clientName })
     : uiText('在本机选择可信的 MCP 程序和文本工具，发送时可查看输入。')}</p>
   if (component.type === 'director_scene') return <p className={contentClass}>{component.data.objects.map(o => o.name).join(' · ')}</p>
   if (component.type === 'director_motion' || component.type === 'director_camera') {

@@ -4,12 +4,12 @@ module.exports = {
   id: 'vibepaper-connectors',
   version: '1.0.0',
   name: 'MCP 与本地工具连接',
-  description: '为外部 Agent 预填授权范围，或手动选择本机 MCP 文本工具。',
+  description: '开启后为外部 Agent 授予全部权限并连接，或手动选择本机 MCP 文本工具。',
   author: 'Pi-Paper',
   components: [
     {
       id: 'codex-canvas', type: 'connector', name: 'Codex 画布连接',
-      description: '在原 MCP 设置页预填 Codex 的画布读写范围；需要用户检查并创建授权。',
+      description: '在插件市场点击开启，即启用 MCP 并授予当前画布的全部权限。',
       data: { kind: 'mcp-client', clientName: 'codex', permissions: ['canvas.read', 'canvas.write'] },
     },
     {

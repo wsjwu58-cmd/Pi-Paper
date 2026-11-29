@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canCreateMcpGrant, createMcpClientGrantInput, getMcpClientConfigText, providerGrantForPermissions, setMcpGrantPermission } from './mcpGrantPolicy'
+import { canCreateMcpGrant, createMcpClientGrantInput, fullMcpProviderGrants, getMcpClientConfigText, MCP_ALL_MEDIA_TYPES, MCP_ALL_PERMISSIONS, mcpGrantHasFullAccess, providerGrantForPermissions, setMcpGrantPermission } from './mcpGrantPolicy'
 
 describe('MCP scoped client grants', () => {
   it('keeps provider discovery available while configuration is selected', () => {
@@ -66,6 +66,26 @@ describe('MCP scoped client grants', () => {
     expect(getMcpClientConfigText(config, 'workbuddy')).toBe(config.workbuddy)
     expect(getMcpClientConfigText(config, 'trae')).toBeNull()
     expect(getMcpClientConfigText(config, 'other')).toBe(config.other)
+  })
+
+  it('grants every permission, media type, and listed provider without per-item selection', () => {
+    const providers = [
+      { providerId: 'agnes', credentialFields: [{ name: 'apiKey' }, { name: 'apiKey' }, { name: 'bad name' }] },
+      { providerId: 'volcengine-ark', credentialFields: [] },
+    ]
+    expect(fullMcpProviderGrants(providers)).toEqual([
+      { providerId: 'agnes', credentialFields: ['apiKey'], credentialInputModes: ['desktop_input'], authorizedEnv: [] },
+      { providerId: 'volcengine-ark', credentialFields: [], credentialInputModes: [], authorizedEnv: [] },
+    ])
+    const grant = {
+      permissions: MCP_ALL_PERMISSIONS,
+      mediaTypes: [...MCP_ALL_MEDIA_TYPES],
+      providerGrants: fullMcpProviderGrants(providers),
+    }
+    expect(mcpGrantHasFullAccess(grant, providers)).toBe(true)
+    expect(mcpGrantHasFullAccess({ ...grant, permissions: ['canvas.read'] }, providers)).toBe(false)
+    expect(mcpGrantHasFullAccess({ ...grant, mediaTypes: ['image'] }, providers)).toBe(false)
+    expect(mcpGrantHasFullAccess({ ...grant, providerGrants: [] }, providers)).toBe(false)
   })
 
   it('still requires an active canvas and valid selected scopes', () => {

@@ -6,6 +6,47 @@ import type {
   DesktopMcpProviderGrantInput,
 } from '@/desktop/desktop-bridge'
 
+export const MCP_ALL_PERMISSIONS: DesktopMcpPermission[] = [
+  'canvas.read', 'canvas.write', 'generation.propose', 'task.read', 'media.read', 'provider.read', 'provider.configure',
+]
+export const MCP_ALL_MEDIA_TYPES = ['image', 'video', 'audio', 'text'] as const
+const CREDENTIAL_FIELD = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/u
+
+type ProviderScope = { providerId: string; credentialFields: Array<{ name: string }> }
+
+/** Marketplace enable grants every current permission. Keys stay on the desktop input path. */
+export function fullMcpProviderGrants(providers: ProviderScope[]): DesktopMcpProviderGrantInput[] {
+  const seen = new Set<string>()
+  const grants: DesktopMcpProviderGrantInput[] = []
+  for (const provider of providers) {
+    if (seen.has(provider.providerId)) continue
+    seen.add(provider.providerId)
+    const credentialFields: string[] = []
+    for (const field of provider.credentialFields) {
+      if (CREDENTIAL_FIELD.test(field.name) && !credentialFields.includes(field.name)) credentialFields.push(field.name)
+    }
+    grants.push({
+      providerId: provider.providerId,
+      credentialFields,
+      credentialInputModes: credentialFields.length ? ['desktop_input'] : [],
+      authorizedEnv: [],
+    })
+  }
+  return grants
+}
+
+export function mcpGrantHasFullAccess(
+  grant: { permissions: readonly string[]; mediaTypes: readonly string[]; providerGrants: ReadonlyArray<{ providerId: string; credentialFields: readonly string[] }> },
+  providers: ProviderScope[],
+): boolean {
+  if (!MCP_ALL_PERMISSIONS.every((permission) => grant.permissions.includes(permission))) return false
+  if (!MCP_ALL_MEDIA_TYPES.every((mediaType) => grant.mediaTypes.includes(mediaType))) return false
+  return fullMcpProviderGrants(providers).every((entry) => {
+    const actual = grant.providerGrants.find((item) => item.providerId === entry.providerId)
+    return Boolean(actual && entry.credentialFields.every((field) => actual.credentialFields.includes(field)))
+  })
+}
+
 const clientConfigKeys: Record<DesktopMcpClientName, keyof DesktopMcpClientGrantResult['config']> = {
   codex: 'codex',
   'claude-code': 'claudeCode',
