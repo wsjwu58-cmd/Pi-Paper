@@ -5,6 +5,19 @@ import { Value } from "typebox/value";
 // Main applies the same 8 MiB limit to the complete package manifest.
 const MAX_DRAFT_BYTES = 8 * 1024 * 1024;
 
+export const CREATOR_EXTENSION_GUIDANCE = `简单模板、预设、静态提示词节点使用声明式市场包，遵循下方草稿流程。
+数字人、脚本拆分等可编程节点、自定义 Agent 工具、钩子、本地 FFmpeg/ComfyUI 处理器、导出器、媒体提供方使用 Pi 代码扩展。先用 extension_list 查重，修改前用 creator_extension_read 阅读源码。用 creator_extension_write 将完整源码写入 <id>.ts：
+import { defineExtension } from "@vibepaper/extension-api";
+import { Type } from "typebox";
+export default defineExtension(vp => { vp.registerTool({ name: "example", description: "示例", parameters: Type.Object({ text: Type.String() }), execute: async (params, ctx) => params.text }); });
+按需求改用 vp.on、registerNodeType、registerMediaProcessor、registerExporter 或 registerMediaProvider。代码扩展不走声明式安装流程。写后向用户说明变更和本机权限，提醒到插件市场审阅并显式信任，再用 creator_extension_reload 重载，下一轮才可调用。不得代替用户信任，未开放的入口或尚未接通的能力须如实说明。
+以下流程仅适用于声明式市场包。`;
+
+const extensionPath = Type.String({
+	minLength: 1,
+	maxLength: 256,
+	description: "相对项目 .vibepaper/extensions/ 的路径，例如 my-tool.ts 或 my-tool/index.ts",
+});
 const Component = Type.Object(
 	{
 		id: Type.String({ minLength: 1, maxLength: 80 }),
@@ -135,6 +148,13 @@ function marketplaceTool<T extends TSchema>(
 /** Tool schemas stay in the original TypeScript Agent; Main remains the authority. */
 export function createMarketplaceTools(context: MarketplaceToolContext): AgentTool[] {
 	const tools: AgentTool[] = [
+		marketplaceTool(
+			context,
+			"extension_list",
+			"只读列出代码扩展、信任状态、已加载能力及诊断。",
+			Type.Object({}, { additionalProperties: false }),
+			"ext_list",
+		),
 		marketplaceTool(
 			context,
 			"marketplace_inspect",
@@ -277,6 +297,30 @@ export function createMarketplaceTools(context: MarketplaceToolContext): AgentTo
 	];
 	if (context.mode === "creator")
 		tools.push(
+			marketplaceTool(
+				context,
+				"creator_extension_read",
+				"读取当前项目代码扩展源码。",
+				Type.Object({ relativePath: extensionPath }, { additionalProperties: false }),
+				"ext_read",
+			),
+			marketplaceTool(
+				context,
+				"creator_extension_write",
+				"写入项目扩展的完整 .ts、.js 或包内 package.json，最多 512 KiB。返回差异，不自动信任或加载。",
+				Type.Object(
+					{ relativePath: extensionPath, content: Type.String({ maxLength: 512 * 1024 }) },
+					{ additionalProperties: false },
+				),
+				"ext_write",
+			),
+			marketplaceTool(
+				context,
+				"creator_extension_reload",
+				"只重载用户已信任且摘要匹配的代码扩展。",
+				Type.Object({}, { additionalProperties: false }),
+				"ext_reload",
+			),
 			marketplaceTool(
 				context,
 				"creator_validate",

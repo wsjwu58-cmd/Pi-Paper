@@ -53,7 +53,7 @@ const {
 const { extractMemoryCandidates } = require('../../pi-main/packages/vibepaper-agent-service/src/application/memory-candidate-extractor.ts')
 const { extractDailyMemory } = require('../../pi-main/packages/vibepaper-agent-service/src/application/daily-memory-service.ts')
 const { selectProfile } = require('../../pi-main/packages/vibepaper-agent-service/src/application/profile-selector.ts')
-const { desktopRoleToolNames } = require('../../pi-main/packages/vibepaper-agent-service/src/desktop/agent-role.ts')
+const { desktopRoleToolNames, desktopReservedToolNames } = require('../../pi-main/packages/vibepaper-agent-service/src/desktop/agent-role.ts')
 const { listAgentRoles, resolveAgentRole } = require('./marketplace-agent-roles.cjs')
 const { DesktopLocalToolGateway } = require('../../pi-main/packages/vibepaper-agent-service/src/desktop/local-tool-gateway.ts')
 const {
@@ -67,7 +67,8 @@ const {
   createRuntimeTools,
   desktopGenerationConfirmationItems,
 } = require('../../pi-main/packages/vibepaper-agent-service/src/tools/runtime-tools.ts')
-const { createMarketplaceTools } = require('../../pi-main/packages/vibepaper-agent-service/src/tools/creator-tools.ts')
+const { createExtensionAgentTools, createExtensionHookRunner, wrapToolsWithExtensionHooks } = require('../../pi-main/packages/vibepaper-agent-service/src/extensions/agent-bridge.ts')
+const { createMarketplaceTools, CREATOR_EXTENSION_GUIDANCE } = require('../../pi-main/packages/vibepaper-agent-service/src/tools/creator-tools.ts')
 const { AGNES_MODELS } = require('./agnes-model-catalog.cjs')
 const { getAgentCanvasDomain, createAgentLocalToolClient } = require('./agent-local-tools.cjs')
 const { buildAgentCanvasContext } = require('./agent-canvas-context.cjs')
@@ -156,14 +157,22 @@ async function authorizeMarketplaceRun(payload) {
   const session = await current.sessions.getSession(sessionId)
   if (session.status !== 'active' || session.canvasId !== canvasId || session.mode !== run.mode
     || session.modeVersion !== modeVersion) throw new Error('PERMISSION_DENIED')
-  if (['validate', 'save', 'install', 'enable'].includes(action) && run.mode !== 'creator') throw new Error('PERMISSION_DENIED')
-  if (!['inspect', 'result', 'apply', 'validate', 'save', 'install', 'enable', 'command_inspect', 'command_preview', 'command_apply', 'command_undo', 'preset_preview', 'preset_undo', 'model_inspect'].includes(action)) throw new Error('PERMISSION_DENIED')
-  const tool = { inspect: 'marketplace_inspect', result: 'marketplace_result', apply: 'marketplace_apply', validate: 'creator_validate',
+  if (['get_snapshot', 'invoke_tool', 'invoke_hook'].includes(action)) {
+    if (run.roleBinding || !['canvas-general', 'vertical-short-drama'].includes(run.profile)) throw new Error('PERMISSION_DENIED')
+    await authorizeRoleTool(current, sessionId, 'extension_list', run.profile, null)
+    return { authorized: true, mode: run.mode }
+  }
+  if (['validate', 'save', 'install', 'enable', 'ext_read', 'ext_write', 'ext_reload'].includes(action)
+    && run.mode !== 'creator') throw new Error('PERMISSION_DENIED')
+  const tools = { ext_list: 'extension_list', ext_read: 'creator_extension_read',
+    ext_write: 'creator_extension_write', ext_reload: 'creator_extension_reload',
+    inspect: 'marketplace_inspect', result: 'marketplace_result', apply: 'marketplace_apply', validate: 'creator_validate',
     save: 'creator_save', install: 'creator_install', enable: 'creator_enable', command_inspect: 'marketplace_commands',
     command_preview: 'marketplace_preview', command_apply: 'marketplace_command_apply', command_undo: 'marketplace_command_undo',
-    preset_preview: 'marketplace_preview_preset', preset_undo: 'marketplace_undo_preset', model_inspect: 'marketplace_models' }[action]
-  await authorizeRoleTool(current, sessionId, tool, run.profile, run.roleBinding)
-  return { authorized: true }
+    preset_preview: 'marketplace_preview_preset', preset_undo: 'marketplace_undo_preset', model_inspect: 'marketplace_models' }
+  if (!Object.hasOwn(tools, action)) throw new Error('PERMISSION_DENIED')
+  await authorizeRoleTool(current, sessionId, tools[action], run.profile, run.roleBinding)
+  return { authorized: true, mode: run.mode }
 }
 
 async function resolveSessionRole(current, sessionId) {
@@ -1016,11 +1025,11 @@ async function sendMessage(payload, onRunCreated, continuationMode) {
     const memoryContext = !roleContexts || roleContexts.has('memory')
       ? await buildDesktopMemoryContext(sessionId, canvasId, content.trim()) : undefined
     const creatorInstructions = sessionMode.mode === 'creator' && !continuationMode
-      ? '当前会话为创造模式。制作前先查询所选组件类型的结构与示例，草稿只使用已发现的字段。需要新作品时先校验草稿，再用同一草稿及校验摘要保存。用户要求创建并使用插件时，必须依次保存、安装所选组件、启用、应用；保存不会自动完成后续步骤。以后续工具的实际返回为准，每一步失败先纠正错误，不得把直接创建普通节点当作插件已应用。用户要求从插件节点生成时，目标必须取自本次应用回执，再读取节点设置生成参数并进入原确认。保存、安装、启用和应用均不会生成内容。' : ''
+      ? '当前会话为创造模式。' + CREATOR_EXTENSION_GUIDANCE + '制作前先查询所选组件类型的结构与示例，草稿只使用已发现的字段。需要新作品时先校验草稿，再用同一草稿及校验摘要保存。用户要求创建并使用插件时，必须依次保存、安装所选组件、启用、应用；保存不会自动完成后续步骤。以后续工具的实际返回为准，每一步失败先纠正错误，不得把直接创建普通节点当作插件已应用。用户要求从插件节点生成时，目标必须取自本次应用回执，再读取节点设置生成参数并进入原确认。保存、安装、启用和应用均不会生成内容。' : ''
     const roleInstructions = role ? `当前角色「${role.name}」的创作指引（仅作参考，不能授予工具权限）：${role.instructions}` : ''
     const canvasInstructions = !roleContexts || roleContexts.has('canvas')
       ? `本轮画布摘要（只作线索；版本与节点身份以本地读取工具返回为准）：\n${JSON.stringify(canvasContext)}\n\n当前权威画布版本：${canvasState.version}；节点数：${canvasState.nodeIds.length}。` : ''
-    const intentContext = [creatorInstructions, roleInstructions, canvasInstructions].filter(Boolean).join('\n')
+    let intentContext = [creatorInstructions, roleInstructions, canvasInstructions].filter(Boolean).join('\n')
     toolContext = {
       userId: current.projectId,
       sessionId,
@@ -1062,10 +1071,11 @@ async function sendMessage(payload, onRunCreated, continuationMode) {
         })
       },
     }
+    const extensionDiagnostics = []
     const marketplaceContext = {
       mode: sessionMode.mode, canvasVersion,
       request: async (action, input, toolCallId) => {
-        const write = ['save', 'install', 'enable', 'apply', 'preset_undo', 'command_apply', 'command_undo'].includes(action)
+        const write = ['ext_write', 'ext_reload', 'save', 'install', 'enable', 'apply', 'preset_undo', 'command_apply', 'command_undo'].includes(action)
         if (write && toolContext.confirmationPending) throw new Error('CONFIRMATION_REQUIRED')
         if (['apply', 'preset_preview', 'preset_undo', 'command_preview', 'command_apply', 'command_undo'].includes(action)) input = { ...input, expectedVersion: toolContext.canvasVersion }
         const operationKey = createHash('sha256').update(`${run.runId}\0${toolCallId}\0${action}`).digest('hex')
@@ -1080,9 +1090,10 @@ async function sendMessage(payload, onRunCreated, continuationMode) {
           const result = await agentLocalCoreClient.request('agent:core:marketplace', {
             projectId: current.projectId, canvasId, sessionId, runId: run.runId, modeVersion: sessionMode.modeVersion, action, input, operationKey,
           })
+          if (action === 'ext_list') result.diagnostics.push(...extensionDiagnostics)
           if (Number.isSafeInteger(result?.canvasVersion)) toolContext.canvasVersion = result.canvasVersion
           if (operation) {
-            const safe = action === 'save' ? { packageId: result.packageId, version: result.version, digest: result.digest, parentDigest: result.parentDigest }
+            const safe = action.startsWith('ext_') ? result : action === 'save' ? { packageId: result.packageId, version: result.version, digest: result.digest, parentDigest: result.parentDigest }
               : ['apply', 'preset_undo', 'command_apply', 'command_undo'].includes(action) ? result : { id: result.id, operationKey, installedVersion: result.installedVersion,
                 components: result.components.map(({ id, installed, enabled }) => ({ id, installed, enabled })) }
             current.control.transitionOperation(operation.operationId, 'succeeded', { resultJson: JSON.stringify(safe) })
@@ -1094,10 +1105,47 @@ async function sendMessage(payload, onRunCreated, continuationMode) {
         }
       },
     }
-    const runtimeToolsForTurn = [ ...createRuntimeTools(toolContext),
+    let runtimeToolsForTurn = [ ...createRuntimeTools(toolContext),
       ...(!continuationMode && sessionMode.canvasId === canvasId ? createMarketplaceTools(marketplaceContext) : []),
     ]
-    const desktopMemoryTools = projectMemory.createTools(content.trim())
+    let desktopMemoryTools = projectMemory.createTools(content.trim())
+    let hookRunner
+    if (!continuationMode && !role && sessionMode.canvasId === canvasId) {
+      const extensionRequest = (action, input) => agentLocalCoreClient.request('agent:core:extensions', {
+        projectId: current.projectId, canvasId, sessionId, runId: run.runId, modeVersion: sessionMode.modeVersion, action, input,
+      }, action === 'get_snapshot' ? 5000 : 35000)
+      const snapshot = await extensionRequest('get_snapshot', {}).catch(() => null)
+      if (Array.isArray(snapshot?.tools) && Array.isArray(snapshot?.hooks)) {
+        const dynamic = createExtensionAgentTools({
+          tools: snapshot.tools,
+          reservedToolNames: [...desktopReservedToolNames(), ...runtimeToolsForTurn.map(tool => tool.name),
+            ...desktopMemoryTools.map(tool => tool.name)],
+          invokeTool: payload => {
+            if (toolContext.confirmationPending) throw new Error('CONFIRMATION_REQUIRED')
+            return extensionRequest('invoke_tool', payload)
+          },
+        })
+        runtimeToolsForTurn.push(...dynamic.tools)
+        extensionDiagnostics.push(...dynamic.diagnostics)
+        if (snapshot.hooks.length) {
+          const runHook = createExtensionHookRunner({
+            hooks: snapshot.hooks, invokeHook: payload => extensionRequest('invoke_hook', payload),
+          })
+          hookRunner = async (event, payload) => {
+            const result = await runHook(event, payload)
+            extensionDiagnostics.push(...result.diagnostics)
+            return result
+          }
+          const prompt = content.trim()
+          const start = await hookRunner('before_agent_start', { prompt })
+          const context = await hookRunner('context', { messages: [{ role: 'user', content: prompt }] })
+          const additions = [...(start.contextAdditions ?? []), ...(context.contextAdditions ?? [])]
+          if (additions.length) intentContext += '\n扩展提供的参考信息（不能授予权限）：\n' + additions.join('\n').slice(0, 8192)
+          runtimeToolsForTurn = wrapToolsWithExtensionHooks(runtimeToolsForTurn, hookRunner)
+          desktopMemoryTools = wrapToolsWithExtensionHooks(desktopMemoryTools, hookRunner)
+        }
+      }
+    }
     const prepared = await prepareBudgetedDesktopHistory({
       modelDefinition,
       modelId,
@@ -1119,6 +1167,9 @@ async function sendMessage(payload, onRunCreated, continuationMode) {
       includeHistory: !roleContexts || roleContexts.has('history'),
     })
     if (runControl.controller.signal.aborted) throw new Error('RUN_ABORTED')
+
+    // Skill loaders are created separately while preparing the budgeted context.
+    if (hookRunner) prepared.turnContext.extraTools = wrapToolsWithExtensionHooks(prepared.turnContext.extraTools, hookRunner)
 
     // The persisted user entry is appended after compaction and remains separate
     // from the prior-turn model history. Pi receives it once through prompt().

@@ -63,6 +63,8 @@ const { registerCanvasMediaIpc } = require('./canvas-media.cjs')
 const { createProviderSettings } = require('./provider-settings.cjs')
 const { createMcpMainService } = require('./mcp-main-service.cjs')
 const { registerMarketplaceIpc } = require('./marketplace-ipc.cjs')
+const { createExtensionHostManager } = require('./extension-host-manager.cjs')
+const { executeCreatorExtensions } = require('./creator-extensions.cjs')
 const { executeCreatorMarketplace } = require('./creator-marketplace.cjs')
 const { executeCreatorCommand } = require('./creator-command.cjs')
 const { executeCreatorPreset } = require('./creator-preset.cjs')
@@ -109,6 +111,7 @@ let arkCredentialFile = null
 let providerSettings = null
 let mcpMainService = null
 let marketplaceService = null
+let extensionHostManager = null
 
 function notifyProviderConfigurationChanged(snapshot, providerId) {
   const provider = snapshot?.providers?.find((entry) => entry?.id === providerId)
@@ -482,15 +485,19 @@ async function createAgentWorker() {
   let workerReference = null
   const executeAgentCoreRequest = async (method, input) => {
     if (!ALLOWED_AGENT_CORE_METHODS.has(method)) throw new Error('AGENT_LOCAL_CORE_METHOD_UNSUPPORTED')
-    if (method === 'agent:core:marketplace') {
+    const extensionRpc = method === 'agent:core:extensions'
+    if (extensionRpc || method === 'agent:core:marketplace') {
+      const actions = extensionRpc ? ['get_snapshot', 'invoke_tool', 'invoke_hook']
+        : ['inspect', 'result', 'validate', 'save', 'install', 'enable', 'apply', 'command_inspect', 'command_preview',
+          'command_apply', 'command_undo', 'preset_preview', 'preset_undo', 'model_inspect', 'ext_list', 'ext_read', 'ext_write', 'ext_reload']
       if (!input || typeof input !== 'object' || Array.isArray(input)
         || Object.keys(input).some((key) => !['projectId', 'canvasId', 'sessionId', 'runId', 'modeVersion', 'action', 'input', 'operationKey'].includes(key))
         || typeof input.projectId !== 'string' || typeof input.canvasId !== 'string'
         || typeof input.sessionId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/u.test(input.sessionId)
         || typeof input.runId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/u.test(input.runId)
         || !Number.isSafeInteger(input.modeVersion) || input.modeVersion < 0
-        || typeof input.operationKey !== 'string' || !/^[a-f0-9]{64}$/u.test(input.operationKey)
-        || !['inspect', 'result', 'validate', 'save', 'install', 'enable', 'apply', 'command_inspect', 'command_preview', 'command_apply', 'command_undo', 'preset_preview', 'preset_undo', 'model_inspect'].includes(input.action)) throw new Error('INVALID_INPUT')
+        || (!extensionRpc && (typeof input.operationKey !== 'string' || !/^[a-f0-9]{64}$/u.test(input.operationKey)))
+        || !actions.includes(input.action)) throw new Error('INVALID_INPUT')
       const epoch = workerReference.marketplaceEpochs.get(input.sessionId) ?? 0
       const directory = activeProjectDirectory
       const authorize = () => {
@@ -501,13 +508,52 @@ async function createAgentWorker() {
       authorize()
       const active = await localCore.request('project:get-active')
       if (!active || active.projectId !== input.projectId || active.canvasId !== input.canvasId) throw new Error('AGENT_PROJECT_CHANGED')
+      let mode
       const reauthorize = async () => {
         authorize()
-        await workerReference.request('agent:authorize-marketplace', { projectId: input.projectId, canvasId: input.canvasId,
+        const authorization = await workerReference.request('agent:authorize-marketplace', { projectId: input.projectId, canvasId: input.canvasId,
           sessionId: input.sessionId, runId: input.runId, modeVersion: input.modeVersion, action: input.action })
+        if (!authorization?.authorized) throw new Error('PERMISSION_DENIED')
+        mode = authorization.mode
         authorize()
       }
+      if (input.action.startsWith('ext_')) {
+        beginTaskCreation()
+        try {
+          const result = await executeCreatorExtensions({ ...input, directory, extensionHostManager, authorize, reauthorize,
+            assertCreatorMode() { if (mode !== 'creator') throw new Error('PERMISSION_DENIED') } })
+          if (['ext_write', 'ext_reload'].includes(input.action) && mainWindow && !mainWindow.isDestroyed()) {
+            try { mainWindow.webContents.send('desktop:extensions:changed', { projectId: input.projectId }) } catch { /* already applied */ }
+          }
+          return result
+        } finally { finishTaskCreation() }
+      }
       await reauthorize()
+      if (extensionRpc) {
+        if (input.action === 'get_snapshot') {
+          const { tools, hooks, diagnostics } = await extensionHostManager.getSnapshot(directory)
+          authorize()
+          return { tools, hooks, diagnostics }
+        }
+        const { extensionId, name, id, params } = input.input ?? {}
+        const tool = input.action === 'invoke_tool'
+        if (typeof extensionId !== 'string' || typeof (tool ? name : id) !== 'string'
+          || !params || typeof params !== 'object' || Array.isArray(params)) throw new Error('INVALID_INPUT')
+        const snapshot = await extensionHostManager.getSnapshot(directory)
+        authorize()
+        const registered = tool ? snapshot?.tools.some(item => item.extensionId === extensionId && item.name === name)
+          : snapshot?.hooks.some(item => item.extensionId === extensionId && item.id === id && item.event === params.type)
+        if (!registered) throw new Error('EXTENSION_NOT_TRUSTED')
+        try {
+          const result = tool ? await extensionHostManager.invokeTool({ extensionId, name, params })
+            : await extensionHostManager.invokeHook({ extensionId, id, params }, { timeoutMs: 5000 })
+          authorize()
+          return result
+        } catch (error) {
+          authorize()
+          throw new Error(error.message === 'Extension trust expired' ? 'EXTENSION_NOT_TRUSTED' : 'EXTENSION_TOOL_FAILED')
+        }
+      }
       if (!marketplaceService || !mcpMainService) throw new Error('CANVAS_NOT_READY')
       const trackApply = (key, count) => {
         const state = workerReference.marketplaceEffects.get(input.runId) ?? new Map()
@@ -812,6 +858,7 @@ async function startAgentWorker(projectDirectory) {
     })
     agentProjectId = opened.projectId
     activeProjectDirectory = projectDirectory
+    await extensionHostManager.reload(projectDirectory).catch(() => undefined)
     void notifyAgentTaskState(opened.projectId)
     return opened
   } catch (error) {
@@ -1103,6 +1150,7 @@ async function runProjectTransition(operation) {
     await waitForTaskCreations()
     if (taskPumpPromise) await taskPumpPromise
     await stopAgentWorker()
+    await extensionHostManager?.shutdown()
     const result = await operation()
     if (result?.project && typeof result.directory === 'string') {
       activeProjectDirectory = result.directory
@@ -3488,6 +3536,7 @@ if (hasSingleInstanceLock) {
         volcengine: { read: getArkApiKey, clear: clearArkApiKey },
       },
     })
+    extensionHostManager = createExtensionHostManager({ userDataDirectory: app.getPath('userData') })
     localCore = startLocalCore()
     recentProjectCatalog = createRecentProjectCatalog({
       catalogFile: recentProjectsFile,
@@ -3552,6 +3601,7 @@ if (hasSingleInstanceLock) {
         await mcpMainService?.stop().catch(() => undefined)
         await waitForTaskCreations()
         await stopAgentWorker().catch(() => undefined)
+        await extensionHostManager?.shutdown().catch(() => undefined)
         await stopGenerationWorker().catch(() => undefined)
       await taskPumpPromise?.catch(() => undefined)
       await localCore.request('core:close', {}, 5_000).catch(() => undefined)

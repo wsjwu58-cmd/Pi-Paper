@@ -2,6 +2,7 @@ import { Agent, type AgentOptions, type AgentTool } from "@earendil-works/pi-age
 
 import type { DramaStateStore } from "../domain/drama-state.ts";
 import { type AgentProfile, getToolsForProfile } from "../domain/tool-manifest.ts";
+import { isDesktopExtensionTool } from "../extensions/agent-bridge.ts";
 import { createDramaTools } from "../tools/drama-tools.ts";
 import { profileSystemPrompt } from "./profile-agents.ts";
 import { VERTICAL_SHORT_DRAMA_SYSTEM_PROMPT } from "./system-prompt.ts";
@@ -35,7 +36,10 @@ export function createDramaAgent(store: DramaStateStore | undefined, options: Cr
 	const roleToolNames = options.allowedToolNames ? new Set(options.allowedToolNames) : undefined;
 	const profileTools = [...dramaTools, ...(options.runtimeTools ?? []), ...(options.extraTools ?? [])].filter(
 		(tool) =>
-			(!profileToolNames || profileToolNames.has(tool.name) || dramaTools.some((item) => item.name === tool.name)) &&
+			(!profileToolNames ||
+				profileToolNames.has(tool.name) ||
+				(options.desktopMode && isDesktopExtensionTool(tool, options.profile)) ||
+				dramaTools.some((item) => item.name === tool.name)) &&
 			(!roleToolNames || roleToolNames.has(tool.name)),
 	);
 	const memoryToolNames = new Set([

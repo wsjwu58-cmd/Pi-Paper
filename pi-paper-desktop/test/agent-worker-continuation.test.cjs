@@ -129,6 +129,7 @@ function createWorkerHarness(options = {}) {
   }
   const stubs = {
     'node:crypto': require('node:crypto'),
+    'agent-bridge.ts': {},
     'creator-tools.ts': { createMarketplaceTools: () => [] },
     'agent-stores.ts': {
       openDesktopAgentStores: async (projectDirectory) => createStores(projectDirectory, options.controlMethods),

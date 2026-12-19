@@ -8,6 +8,7 @@ import { extractProtectedFacts } from "../domain/protected-facts.ts";
 import { formatSessionContext, type SessionContext } from "../domain/session-context.ts";
 import type { AgentProfile } from "../domain/tool-manifest.ts";
 import { getToolsForProfile } from "../domain/tool-manifest.ts";
+import { isDesktopExtensionTool } from "../extensions/agent-bridge.ts";
 import { createDramaAgent } from "../pi/drama-agent.ts";
 import { profileSystemPrompt } from "../pi/profile-agents.ts";
 import { VERTICAL_SHORT_DRAMA_SYSTEM_PROMPT } from "../pi/system-prompt.ts";
@@ -442,7 +443,10 @@ export function prepareDesktopAgentTurnContext(
 	const runtimeTools = hooks.runtimeTools;
 	const profileTools = [...(runtimeTools ?? []), ...extraTools].filter(
 		(tool) =>
-			(!allowedToolNames || allowedToolNames.has(tool.name)) && (!roleToolNames || roleToolNames.has(tool.name)),
+			(!allowedToolNames ||
+				allowedToolNames.has(tool.name) ||
+				(hooks.desktopMode && isDesktopExtensionTool(tool, hooks.profile))) &&
+			(!roleToolNames || roleToolNames.has(tool.name)),
 	);
 	const memoryToolNames = new Set([
 		"read_project_memory",

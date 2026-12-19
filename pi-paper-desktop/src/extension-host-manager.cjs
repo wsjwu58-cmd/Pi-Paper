@@ -192,6 +192,7 @@ function createExtensionHostManager({
 
   return {
     discover, trustStore, call,
+    peekSnapshot: dir => dir === projectDirectory ? lastSnapshot : null,
     getSnapshot: dir => schedule(async () => {
       const target = dir === undefined ? projectDirectory : dir
       if (!current || !lastSnapshot || target !== projectDirectory) return load(target)

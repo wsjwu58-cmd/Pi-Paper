@@ -19,6 +19,10 @@ const memoryTools = [
 ];
 const knownTools = new Set([...AGENT_TOOL_MANIFEST.map((entry) => entry.name), ...memoryTools]);
 
+export function desktopReservedToolNames(): string[] {
+	return [...knownTools];
+}
+
 /** A role can only remove host permissions, including for memory and context reads. */
 export function desktopRoleToolNames(role: DesktopAgentRole, hostProfile: AgentProfile): string[] {
 	if (role.tools.some((tool) => !knownTools.has(tool))) throw new Error("AGENT_ROLE_TOOL_UNAVAILABLE");

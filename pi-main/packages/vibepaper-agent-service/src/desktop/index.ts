@@ -1,4 +1,5 @@
 export * from "../application/task-continuation-prompt.ts";
+export * from "../extensions/agent-bridge.ts";
 export * from "./agent-stores.ts";
 export * from "./control-store.ts";
 export * from "./deletion-confirmation.ts";

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -16,7 +16,8 @@ const temporaryDirectories: string[] = [];
 const openStores: DesktopAgentSessionStore[] = [];
 
 async function createStore() {
-	const directory = await mkdtemp(join(tmpdir(), "vibepaper-agent-session-references-"));
+	// The checkpoint writer requires a canonical directory, including on macOS where /tmp is a symlink.
+	const directory = await realpath(await mkdtemp(join(tmpdir(), "vibepaper-agent-session-references-")));
 	temporaryDirectories.push(directory);
 	const projectDirectory = join(directory, "project");
 	const sessionsDirectory = join(directory, "sessions");
