@@ -30,7 +30,7 @@ async function main() {
   await fs.rm(appRoot, { recursive: true, force: true })
   await fs.mkdir(path.join(appRoot, 'src'), { recursive: true })
   for (const entry of await fs.readdir(path.join(desktopRoot, 'src'))) {
-    if (entry.endsWith('.cjs') && entry !== 'agent-worker.cjs' && entry !== 'project-agent-skills.cjs') {
+    if (entry.endsWith('.cjs') && !['agent-worker.cjs', 'extension-host-worker.cjs', 'project-agent-skills.cjs'].includes(entry)) {
       await fs.copyFile(path.join(desktopRoot, 'src', entry), path.join(appRoot, 'src', entry))
     }
   }
@@ -51,7 +51,7 @@ async function main() {
     legalComments: 'none', sourcemap: false,
   })
   await fs.mkdir(path.join(appRoot, 'dist'), { recursive: true })
-  for (const filename of ['agent-worker.cjs', 'pi-official-media.cjs', 'plugin-template-graph.cjs', 'plugin-preset.cjs', 'mcp-launcher.cjs', 'mcp-stdio.cjs']) {
+  for (const filename of ['agent-worker.cjs', 'extension-host-worker.cjs', 'pi-official-media.cjs', 'plugin-template-graph.cjs', 'plugin-preset.cjs', 'mcp-launcher.cjs', 'mcp-stdio.cjs']) {
     await fs.copyFile(path.join(desktopRoot, 'dist', filename), path.join(appRoot, 'dist', filename))
   }
   await fs.cp(path.join(webRoot, 'dist'), path.join(appRoot, 'renderer'), { recursive: true })

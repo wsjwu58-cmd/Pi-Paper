@@ -3,6 +3,7 @@ export * from "./application/agent-runtime.ts";
 export * from "./config.ts";
 export * from "./desktop/index.ts";
 export * from "./domain/drama-state.ts";
+export * from "./extensions/types.ts";
 export * from "./infrastructure/database.ts";
 export * from "./infrastructure/nacos.ts";
 export * from "./infrastructure/pg-drama-state-store.ts";

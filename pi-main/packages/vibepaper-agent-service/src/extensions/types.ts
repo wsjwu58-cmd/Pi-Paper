@@ -1,0 +1,154 @@
+import type { TObject } from "typebox";
+
+export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
+type Params = Record<string, JsonValue>;
+type Schema = TObject | Params;
+// biome-ignore lint/suspicious/noConfusingVoidType: notification hooks may return void or Promise<void>.
+type Result = JsonValue | void;
+type MaybePromise<T> = T | Promise<T>;
+
+export const lifecycleEvents = [
+	"before_agent_start",
+	"context",
+	"tool_call",
+	"tool_result",
+	"canvas_saved",
+	"node_executed",
+] as const;
+export type ExtensionLifecycleEvent = (typeof lifecycleEvents)[number];
+
+// Worker-facing methods. Main independently checks each incoming request.
+export const hostMethods = {
+	canvas: ["getSnapshot", "getSelection", "executeCommand"],
+	assets: ["list", "get", "importFile"],
+	media: ["submitHostGeneration", "getTask"],
+	ui: ["notify", "confirm", "select", "input", "form"],
+} as const;
+type HostService<K extends keyof typeof hostMethods> = {
+	[M in (typeof hostMethods)[K][number]]: (...args: JsonValue[]) => Promise<JsonValue>;
+};
+export interface ExtensionContext {
+	readonly projectDir: string | null;
+	readonly extensionId: string;
+	readonly canvas: HostService<"canvas">;
+	readonly assets: HostService<"assets">;
+	readonly media: HostService<"media">;
+	readonly ui: HostService<"ui">;
+	readonly signal: AbortSignal;
+}
+
+export type ExtensionHookHandler = (event: Params, ctx: ExtensionContext) => MaybePromise<Result>;
+export interface RegisteredExtensionHook {
+	extensionId: string;
+	event: ExtensionLifecycleEvent;
+	id: string;
+}
+
+type Execute = (params: Params, ctx: ExtensionContext) => MaybePromise<Result>;
+type Registered<T> = Omit<T, "execute"> & { extensionId: string };
+
+export interface ExtensionToolDefinition {
+	name: string;
+	label?: string;
+	description: string;
+	parameters: Schema;
+	execute: Execute;
+}
+export type RegisteredExtensionTool = Registered<ExtensionToolDefinition>;
+
+export const baseTypes = ["text", "image", "video", "audio", "compose"] as const;
+export type BaseType = (typeof baseTypes)[number];
+export interface PortDef {
+	id: string;
+	title?: string;
+	type: BaseType;
+	required?: boolean;
+	multiple?: boolean;
+}
+
+interface Contribution {
+	id: string;
+	title: string;
+	description?: string;
+}
+export interface ExtensionNodeTypeDefinition extends Contribution {
+	description: string;
+	category: string;
+	baseType: BaseType;
+	ports: { inputs: PortDef[]; outputs: PortDef[] };
+	schema: Schema;
+	execute(ctx: ExtensionContext & { inputs: Params; params: Params }): MaybePromise<Result>;
+}
+export type RegisteredExtensionNodeType = Registered<ExtensionNodeTypeDefinition>;
+
+export interface ExtensionCanvasCommandDefinition extends Contribution {
+	scope?: "canvas" | "selection";
+	execute: Execute;
+}
+export type RegisteredExtensionCanvasCommand = Registered<ExtensionCanvasCommandDefinition>;
+
+export interface ExtensionExporterDefinition extends Contribution {
+	formats: string[];
+	execute: Execute;
+}
+export type RegisteredExtensionExporter = Registered<ExtensionExporterDefinition>;
+
+export interface ExtensionMediaProviderDefinition extends Contribution {
+	kinds: ("image" | "video" | "audio")[];
+	schema?: Schema;
+	execute: Execute;
+}
+export type RegisteredExtensionMediaProvider = Registered<ExtensionMediaProviderDefinition>;
+
+export interface ExtensionMediaProcessorDefinition extends Contribution {
+	schema?: Schema;
+	execute: Execute;
+}
+export type RegisteredExtensionMediaProcessor = Registered<ExtensionMediaProcessorDefinition>;
+
+export interface ExtensionPanelDefinition extends Contribution {
+	html: string;
+}
+export type RegisteredExtensionPanel = Registered<ExtensionPanelDefinition>;
+
+export interface VibePaperExtensionAPI {
+	registerTool(tool: ExtensionToolDefinition): void;
+	on(event: ExtensionLifecycleEvent, handler: ExtensionHookHandler): void;
+	registerNodeType(definition: ExtensionNodeTypeDefinition): void;
+	registerCanvasCommand(command: ExtensionCanvasCommandDefinition): void;
+	registerExporter(exporter: ExtensionExporterDefinition): void;
+	registerMediaProvider(provider: ExtensionMediaProviderDefinition): void;
+	registerMediaProcessor(processor: ExtensionMediaProcessorDefinition): void;
+	registerPanel(panel: ExtensionPanelDefinition): void;
+}
+
+export type ExtensionFactory = (vp: VibePaperExtensionAPI) => MaybePromise<void>;
+export function defineExtension(factory: ExtensionFactory): ExtensionFactory {
+	return factory;
+}
+
+export interface DiscoveredExtension {
+	extensionId: string;
+	scope: "global" | "project" | "extra";
+	canonicalPath: string;
+	entries: string[];
+	digest: string;
+	sourcePreview: string;
+}
+export type ExtensionTrustStatus = "trusted" | "untrusted" | "changed" | "revoked";
+export interface ExtensionDiagnostic {
+	extensionId?: string;
+	path: string;
+	message: string;
+}
+export interface ExtensionContributionSnapshot {
+	tools: RegisteredExtensionTool[];
+	hooks: RegisteredExtensionHook[];
+	nodeTypes: RegisteredExtensionNodeType[];
+	canvasCommands: RegisteredExtensionCanvasCommand[];
+	exporters: RegisteredExtensionExporter[];
+	mediaProviders: RegisteredExtensionMediaProvider[];
+	mediaProcessors: RegisteredExtensionMediaProcessor[];
+	panels: RegisteredExtensionPanel[];
+	diagnostics: ExtensionDiagnostic[];
+}
