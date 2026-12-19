@@ -1,3 +1,4 @@
+import type { RegisteredExtensionNodeType } from '@/desktop/desktop-bridge'
 import { t as uiText, useUiLanguage } from '@/lib/i18n'
 import {
   MousePointer2,
@@ -44,6 +45,7 @@ export function CanvasToolbar({
   onFitView,
   onAutoLayout,
   onAddNode,
+  extensionNodes = [], onAddExtensionNode,
   projectNodes = [],
   basicNodes = BASIC_NODES,
   onAddProjectNode,
@@ -56,6 +58,8 @@ export function CanvasToolbar({
   onFitView: () => void
   onAutoLayout: () => void
   onAddNode: (type: string) => void
+  extensionNodes?: RegisteredExtensionNodeType[]
+  onAddExtensionNode?: (item: RegisteredExtensionNodeType) => void
   projectNodes?: ProjectNodeItem[]
   basicNodes?: ReadonlyArray<{ type: typeof BASIC_NODES[number]['type']; label: string }>
   onAddProjectNode?: (item: ProjectNodeItem) => void
@@ -347,6 +351,10 @@ export function CanvasToolbar({
                 </button>
               )
             })}
+            {extensionNodes.length > 0 && <p className="mt-2 px-1 text-[11px] font-bold text-[#8e929c]">{uiText('代码扩展')}</p>}
+            {extensionNodes.map(item => <button key={item.extensionId + '/' + item.id} type="button" title={item.description}
+              onClick={() => { onAddExtensionNode?.(item); setMenuOpen(false) }}
+              className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left text-sm font-semibold text-white hover:bg-white/8"><Puzzle size={17} />{item.title}</button>)}
             {projectNodes.length > 0 && <p className="mt-2 px-1 text-[11px] font-bold text-[#8e929c]">{uiText('本项目')}</p>}
             {projectNodes.map((item) => <button key={`${item.packageId}/${item.component.id}`} type="button" onClick={() => { onAddProjectNode?.(item); setMenuOpen(false) }} className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left text-sm font-semibold text-white hover:bg-white/8"><Puzzle size={17} />{uiText(item.component.name)}</button>)}
             <div className="mx-1 my-2 h-px bg-white/10" />

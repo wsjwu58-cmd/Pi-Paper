@@ -32,7 +32,11 @@ import { pickLatestTask } from './nodes/generation-task-selection'
 import { LocalMcpConnectorPanel } from '@/features/marketplace/LocalMcpConnectorPanel'
 import { CanvasTopBar } from './CanvasTopBar'
 import { CanvasToolbar } from './CanvasToolbar'
-import { basicNodeCatalog, compatibleNodeType, createNodeDefinitionInstance, projectNodeCatalog, type ProjectNodeItem } from './nodeDefinitionCatalog'
+import { basicNodeCatalog, compatibleNodeType, createNodeDefinitionInstance, projectNodeCatalog, type BasicNodeType, type ProjectNodeItem } from './nodeDefinitionCatalog'
+import type { DesktopCustomNodeInstance, RegisteredExtensionNodeType } from '@/desktop/desktop-bridge'
+import { ExtensionPrompts } from './ExtensionPrompts'
+import { ExtensionNodeContext } from './nodes/CustomExtensionNodeFields'
+import { extensionMediaModels, extensionNodeCatalog, compatibleExtensionNode, createCustomNodeInstance } from './customNodeExtensions'
 import { CanvasPlugins } from './CanvasPlugins'
 import { describeCreativeCommands, getCreativeCommandDescriptor } from './creativeCommandCatalog'
 import { PosterEditor } from './PosterEditor'
@@ -139,6 +143,7 @@ function CanvasPageInner({ canvasId }: { canvasId: string }) {
   const [connectorDraft, setConnectorDraft] = useState<{ packageId: string; componentId: string; nodeId: string } | null>(null)
   const generationTasksRef = useRef(generationTasks)
   generationTasksRef.current = generationTasks
+  const [extensionUndo, setExtensionUndo] = useState<{ previous: DesktopCanvas; version: number } | null>(null)
   const pluginBusyRef = useRef(false)
   const [pluginConfirmation, setPluginConfirmation] = useState<{ message: string; confirmLabel: string; resolve: (confirmed: boolean) => void } | null>(null)
   const pluginConfirmationRef = useRef<{ resolve: (confirmed: boolean) => void } | null>(null)
@@ -156,6 +161,19 @@ function CanvasPageInner({ canvasId }: { canvasId: string }) {
   const nodeMenuPresence = useSoftValue(nodeMenu)
   const edgeMenuPresence = useSoftValue(edgeMenu)
   const animatedAddMenu = addMenuPresence.value
+  const menuNode = animatedAddMenu?.sourceNodeId ? canvasNodesById.get(animatedAddMenu.sourceNodeId) : undefined
+  const menuCustom = menuNode?.params.customNode as DesktopCustomNodeInstance | undefined
+  const menuAccepts = (candidate: BasicNodeType) => {
+    const direction = animatedAddMenu?.direction
+    if (!compatibleNodeType(menuNode?.type, candidate, direction)) return false
+    if (!menuCustom || !direction) return true
+    if (direction === 'downstream') return !menuCustom.ports.outputs.length || menuCustom.ports.outputs.some(port => port.type === menuCustom.baseType)
+    const inputs = menuCustom.ports.inputs
+    if (!inputs.length) return true
+    return inputs.some(port => port.type === candidate && (port.multiple || !edges.some(edge =>
+      edge.target === animatedAddMenu?.sourceNodeId && edge.data?.valid !== false &&
+      ((edge.data?.edge as EdgePayload | undefined)?.targetPort ?? edge.targetHandle) === port.id)))
+  }
   const animatedNodeMenu = nodeMenuPresence.value
   const animatedEdgeMenu = edgeMenuPresence.value
   const [readingNodeId, setReadingNodeId] = useState<string | null>(null)
@@ -272,6 +290,28 @@ function CanvasPageInner({ canvasId }: { canvasId: string }) {
     enabled: Boolean(desktopMode && desktopProjectId && window.vibepaperDesktop?.marketplace),
     queryFn: () => window.vibepaperDesktop!.marketplace.list(desktopProjectId),
   })
+  const { data: extensionList } = useQuery({
+    queryKey: ['desktop-extensions', desktopProjectId],
+    enabled: Boolean(desktopProjectId && window.vibepaperDesktop?.extensions),
+    queryFn: () => window.vibepaperDesktop!.extensions.list(desktopProjectId),
+  })
+  const extensionModels = useMemo(() => extensionMediaModels(extensionList), [extensionList])
+  const extensionNodes = useMemo(() => extensionNodeCatalog(extensionList), [extensionList])
+  useEffect(() => {
+    if (!desktopProjectId) return
+    return window.vibepaperDesktop?.extensions?.subscribeChanges(event => {
+      if (event.projectId && event.projectId !== desktopProjectId) return
+      if (event.canvasChanged) {
+        const { previous, version } = event
+        if (previous?.canvasId === canvasId && version === previous.version + 1) {
+          setExtensionUndo({ previous, version })
+        }
+        if (!pluginBusyRef.current && !useCanvasStore.getState().dirty) void refetch()
+      } else {
+        void queryClient.invalidateQueries({ queryKey: ['desktop-extensions', desktopProjectId] })
+      }
+    })
+  }, [canvasId, desktopProjectId, queryClient, refetch])
   const projectNodes = useMemo(() => projectNodeCatalog(marketplacePackages), [marketplacePackages])
   useEffect(() => {
     const subscribe = window.vibepaperDesktop?.marketplace.subscribeMarketplaceChanges
@@ -1234,7 +1274,8 @@ function CanvasPageInner({ canvasId }: { canvasId: string }) {
               source: sid(edge.sourceNodeId),
               target: sid(edge.targetNodeId),
               sourceHandle: edge.sourcePort,
-              targetHandle: edge.targetPort,
+              // The shared card has one physical handle. Preserve the named port in data.edge.
+              targetHandle: conn.targetHandle ?? 'input',
               style: { stroke: '#93c5fd', strokeWidth: 1.5 },
               data: { valid: edge.valid, edge },
             },
@@ -1518,13 +1559,15 @@ function CanvasPageInner({ canvasId }: { canvasId: string }) {
       y?: number,
       connect?: { nodeId: string; direction: 'upstream' | 'downstream' },
       projectNode?: ProjectNodeItem,
+      extensionNode?: RegisteredExtensionNodeType,
     ) => {
       try {
         const model = models?.find((m) => m.modelType === type)
         const nodeX = x ?? 120
         const nodeY = y ?? 120
         const definition = projectNode ? await createNodeDefinitionInstance(projectNode) : undefined
-        const params = { model: model?.name ?? '', ...(definition ? { nodeDefinition: definition } : {}) }
+        const params = extensionNode ? { customNode: createCustomNodeInstance(extensionNode), name: extensionNode.title }
+          : { model: model?.name ?? '', ...(definition ? { nodeDefinition: definition } : {}) }
         const n = await createNodeInCanvas(type, nodeX, nodeY, params)
         const node: FlowNode = {
           id: sid(n.id),
@@ -1651,6 +1694,31 @@ function CanvasPageInner({ canvasId }: { canvasId: string }) {
     const selected = state.nodes.filter((node) => node.selected).map((node) => sid(node.id))
     return selected.length ? selected : state.selectedNodeId ? [state.selectedNodeId] : []
   }, [])
+
+  const runExtension = async (run: (version: number) => Promise<unknown>) => {
+    if (pluginBusyRef.current || !desktopProjectId) return
+    pluginBusyRef.current = true
+    setPluginBusy(true)
+    try {
+      await flushDesktopEdits()
+      await assertPluginContext()
+      const version = useCanvasStore.getState().canvas!.canvas.version
+      const result = await run(version)
+      toastSuccess(typeof result === 'string' && result ? result : uiText('执行完成'))
+    } catch (error) {
+      void queryClient.invalidateQueries({ queryKey: ['desktop-extensions', desktopProjectId] })
+      toastError((error as Error).message)
+    } finally {
+      pluginBusyRef.current = false
+      setPluginBusy(false)
+      // Commands may have completed a transaction before a later callback failed.
+      const state = useCanvasStore.getState()
+      if (!state.dirty && sid(state.canvas?.canvas.id) === canvasId) await refetch()
+      void queryClient.invalidateQueries({ queryKey: ['assets', desktopProjectId] })
+    }
+  }
+  const onExecuteCustomNode = (nodeId: string) => runExtension(expectedVersion =>
+    window.vibepaperDesktop!.extensions.executeNode({ projectId: desktopProjectId!, canvasId, nodeId, expectedVersion }))
 
   const savePluginSelection = useCallback(async (name: string): Promise<boolean> => {
     if (pluginBusyRef.current) return false
@@ -2254,6 +2322,8 @@ function CanvasPageInner({ canvasId }: { canvasId: string }) {
   }
 
   return (
+    <ExtensionNodeContext.Provider value={{ catalog: extensionNodes, models: extensionModels, busy: pluginBusy, onExecuteCustomNode }}>
+    {desktopProjectId && window.vibepaperDesktop?.extensions && <ExtensionPrompts key={desktopProjectId} projectId={desktopProjectId} />}
     <div
       data-testid={desktopMode ? 'mcp-canvas-page' : undefined}
       className="vp-canvas-motion flex h-screen w-screen overflow-hidden bg-[var(--canvas-background)]"
@@ -2322,6 +2392,8 @@ function CanvasPageInner({ canvasId }: { canvasId: string }) {
           onAutoLayout={onAutoLayout}
           onAddNode={(t) => void addNode(t)}
           projectNodes={projectNodes}
+          extensionNodes={extensionNodes}
+          onAddExtensionNode={item => void addNode(item.baseType, undefined, undefined, undefined, undefined, item)}
           basicNodes={basicNodes}
           onAddProjectNode={(item) => void addNode(item.component.data.baseType, undefined, undefined, undefined, item)}
           onOpenPlugins={() => { setPluginTarget(null); setPluginsOpen(true) }}
@@ -2330,10 +2402,21 @@ function CanvasPageInner({ canvasId }: { canvasId: string }) {
         />
       </div>
       {desktopMode && <CanvasPlugins projectId={desktopProjectId} open={pluginsOpen} busy={pluginBusy} presetNodeType={pluginTarget?.nodeType} nodes={nodes} selectedIds={pluginTarget ? [pluginTarget.nodeId] : currentPluginSelection()}
+        contributions={extensionList?.contributions}
+        onExecuteCommand={(item, kind, selectedNodeIds) => runExtension(() => window.vibepaperDesktop!.extensions.executeCommand({
+          projectId: desktopProjectId!, canvasId, extensionId: item.extensionId, commandId: item.id, kind, selectedNodeIds, params: {},
+        }))}
         onClose={() => setPluginsOpen(false)} onUse={applyPluginComponent} onSaveSelection={savePluginSelection} />}
       {connectorDraft && desktopProjectId && <div role="dialog" aria-modal="true" aria-label={uiText('本地文本工具')} className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4"><div className="max-h-[90vh] w-full max-w-2xl overflow-auto rounded-2xl bg-white p-4"><div className="flex justify-between font-semibold"><span>{uiText('本地文本工具')}</span><button type="button" onClick={() => setConnectorDraft(null)}>{uiText('关闭')}</button></div><LocalMcpConnectorPanel projectId={desktopProjectId} packageId={connectorDraft.packageId} componentId={connectorDraft.componentId} source={currentPluginSelection().length === 1 && currentPluginSelection()[0] === connectorDraft.nodeId ? connectorSourceFor(connectorDraft.nodeId) ?? undefined : undefined} onApplyText={applyConnectorText} /></div></div>}
       {posterDraft && <PosterEditor initial={posterDraft.initial} sourceUrl={posterDraft.sourceUrl} onClose={() => setPosterDraft(null)} onExport={exportPoster} />}
       {storyboardDraft && <StoryboardEditor nodes={storyboardDraft.nodes} initialFields={storyboardDraft.fields} initialRows={storyboardDraft.rows} onClose={() => setStoryboardDraft(null)} />}
+      {extensionUndo && extensionUndo.version === canvas?.canvas.version && extensionUndo.previous.canvasId === canvasId &&
+        <button type="button" disabled={pluginBusy || dirty} className="absolute right-5 top-32 z-30 rounded-xl bg-white px-3 py-2 text-xs font-semibold text-[#315a96] shadow-lg disabled:opacity-50"
+          onClick={() => void runExtension(async () => {
+            await window.vibepaperDesktop!.saveCanvas({ ...extensionUndo.previous,
+              expectedVersion: extensionUndo.version, idempotencyKey: crypto.randomUUID() })
+            setExtensionUndo(null)
+          })}>{uiText('撤销上次扩展画布操作')}</button>}
       {lastArrangement && <button type="button" disabled={pluginBusy} onClick={() => void undoLastArrangement()} className="absolute right-5 top-20 z-30 rounded-xl bg-white px-3 py-2 text-xs font-semibold text-[#315a96] shadow-lg disabled:opacity-50">{uiText('撤销上次排列')}</button>}
       <AssetLibrary desktopMode={desktopMode} projectId={desktopProjectId} />
       {!agentOpen ? <AgentLauncher onOpen={() => setAgentOpen(true)} /> : null}
@@ -2593,7 +2676,7 @@ function CanvasPageInner({ canvasId }: { canvasId: string }) {
             <Upload size={14} /> {uiText("上传")}</button>
           <div className="my-1 border-t border-black/6" />
           <p className="px-2.5 py-1 text-[11px] font-bold text-[#999]">{uiText('基础')}</p>
-          {basicNodes.filter((item) => compatibleNodeType(animatedAddMenu.sourceNodeId ? nodes.find((node) => sid(node.id) === animatedAddMenu.sourceNodeId)?.data.node.type : undefined, item.type, animatedAddMenu.direction)).map(({ type: t }) => (
+          {basicNodes.filter((item) => menuAccepts(item.type)).map(({ type: t }) => (
             <button
               key={t}
               type="button"
@@ -2623,8 +2706,16 @@ function CanvasPageInner({ canvasId }: { canvasId: string }) {
                         : uiText("导演台")}
             </button>
           ))}
-          {projectNodes.filter((item) => compatibleNodeType(animatedAddMenu.sourceNodeId ? nodes.find((node) => sid(node.id) === animatedAddMenu.sourceNodeId)?.data.node.type : undefined, item.component.data.baseType, animatedAddMenu.direction)).length > 0 && <p className="px-2.5 py-1 text-[11px] font-bold text-[#999]">{uiText('本项目')}</p>}
-          {projectNodes.filter((item) => compatibleNodeType(animatedAddMenu.sourceNodeId ? nodes.find((node) => sid(node.id) === animatedAddMenu.sourceNodeId)?.data.node.type : undefined, item.component.data.baseType, animatedAddMenu.direction)).map((item) => <button key={`${item.packageId}/${item.component.id}`} type="button" className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] font-semibold text-[#444] hover:bg-black/[0.04]" onClick={() => {
+          {extensionNodes.filter(item => menuAccepts(item.baseType) && compatibleExtensionNode(item, menuNode?.type, animatedAddMenu.direction))
+            .map(item => <button key={item.extensionId + '/' + item.id} type="button" title={item.description}
+              className="flex w-full rounded-lg px-2.5 py-2 text-left text-[13px] font-semibold text-[#315a96] hover:bg-black/5"
+              onClick={() => {
+                void addNode(item.baseType, animatedAddMenu.flowX, animatedAddMenu.flowY, animatedAddMenu.sourceNodeId
+                  ? { nodeId: animatedAddMenu.sourceNodeId, direction: animatedAddMenu.direction ?? 'downstream' } : undefined, undefined, item)
+                setAddMenu(null)
+              }}>{item.title}</button>)}
+          {projectNodes.filter((item) => menuAccepts(item.component.data.baseType)).length > 0 && <p className="px-2.5 py-1 text-[11px] font-bold text-[#999]">{uiText('本项目')}</p>}
+          {projectNodes.filter((item) => menuAccepts(item.component.data.baseType)).map((item) => <button key={`${item.packageId}/${item.component.id}`} type="button" className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] font-semibold text-[#444] hover:bg-black/[0.04]" onClick={() => {
             void addNode(item.component.data.baseType, animatedAddMenu.flowX, animatedAddMenu.flowY,
               animatedAddMenu.sourceNodeId ? { nodeId: animatedAddMenu.sourceNodeId, direction: animatedAddMenu.direction ?? 'downstream' } : undefined, item)
             setAddMenu(null)
@@ -2754,5 +2845,6 @@ function CanvasPageInner({ canvasId }: { canvasId: string }) {
           onResolveMcpConfirmation={resolveMcpGenerationConfirmation}
         />}
     </div>
+    </ExtensionNodeContext.Provider>
   )
 }

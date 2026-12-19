@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { X } from 'lucide-react'
-import type { MarketplaceComponent } from '@/desktop/desktop-bridge'
+import type { MarketplaceComponent, DesktopExtensionList, RegisteredExtensionCommand } from '@/desktop/desktop-bridge'
 import { t as uiText, useUiLanguage } from '@/lib/i18n'
 import { describeCreativeCommands, getCreativeCommandDescriptor, type CreativeCommandNode } from './creativeCommandCatalog'
 
@@ -20,7 +20,9 @@ function usableOnNode(component: MarketplaceComponent, nodeType: string) {
     || nodeType === 'text' && component.type === 'connector' && component.data.kind === 'local-mcp'
 }
 
-export function CanvasPlugins({ projectId, open, busy, presetNodeType, nodes = [], selectedIds = [], onClose, onUse, onSaveSelection }: {
+export function CanvasPlugins({ projectId, contributions, onExecuteCommand, open, busy, presetNodeType, nodes = [], selectedIds = [], onClose, onUse, onSaveSelection }: {
+  contributions?: DesktopExtensionList['contributions']
+  onExecuteCommand?: (item: RegisteredExtensionCommand, kind: 'command' | 'exporter', selectedIds: string[]) => Promise<void>
   projectId?: string
   open: boolean
   busy: boolean
@@ -41,6 +43,10 @@ export function CanvasPlugins({ projectId, open, busy, presetNodeType, nodes = [
     staleTime: 0,
   })
   if (!open) return null
+  const commands = [
+    ...(contributions?.canvasCommands ?? []).map(item => ({ item, kind: 'command' as const })),
+    ...(contributions?.exporters ?? []).map(item => ({ item, kind: 'exporter' as const })),
+  ]
   const commandCatalog = describeCreativeCommands(packages, nodes, selectedIds)
   const reason = (value: string | null) => value === 'SELECTION_EMPTY' ? uiText('请先选择要操作的节点。') : value === 'SELECTION_TOO_SMALL' ? uiText('请至少选择两个节点。') : uiText('选区已变更，请重新操作。')
   const enabled = (serviceAvailable && projectId ? packages : []).flatMap((pkg) => pkg.components
@@ -72,9 +78,19 @@ export function CanvasPlugins({ projectId, open, busy, presetNodeType, nodes = [
         {projectId && !serviceAvailable && <p className="p-2 text-xs text-red-700">{uiText('本地插件服务尚未就绪。')}</p>}
         {isLoading && <p className="p-2 text-xs text-[#777]">{uiText('正在读取插件组件…')}</p>}
         {isError && <p className="p-2 text-xs text-red-700">{uiText('读取插件组件失败。')} <button type="button" className="underline" onClick={() => void refetch()}>{uiText('重试')}</button></p>}
-        {projectId && serviceAvailable && !isLoading && !isError && usable.length === 0 && <p className="p-2 text-xs leading-5 text-[#777]">{presetNodeType
+        {projectId && serviceAvailable && !isLoading && !isError && !commands.length && usable.length === 0 && <p className="p-2 text-xs leading-5 text-[#777]">{presetNodeType
           ? uiText('当前节点暂无可用组件。')
           : guides.length ? uiText('此处暂无可直接使用的组件；其他已启用组件的使用入口如下。') : uiText('暂无已启用组件。请先在插件市场安装并启用。')}</p>}
+        {commands.map(({ item, kind }) => {
+          const missing = item.scope === 'selection' && !selectedIds.length
+          return <div key={[item.extensionId, kind, item.id].join('/')} className="rounded-xl border border-black/10 p-3">
+            <strong className="text-sm">{item.title}</strong>
+            <p className="mt-1 text-xs text-[#777]">{item.extensionId} · {item.description}</p>
+            {missing && <p className="mt-2 text-xs">{reason('SELECTION_EMPTY')}</p>}
+            <button type="button" disabled={busy || missing || !onExecuteCommand} className="mt-2 rounded-lg bg-[#222] px-3 py-1.5 text-xs text-white disabled:opacity-50"
+              onClick={() => void onExecuteCommand?.(item, kind, selectedIds)}>{kind === 'exporter' ? uiText('导出') : uiText('执行命令')}</button>
+          </div>
+        })}
         {usable.map(({ pkg, component }) => {
           const descriptor = getCreativeCommandDescriptor(component.type)
           const availability = descriptor && commandCatalog.find((item) => item.packageId === pkg.id && item.componentId === component.id)

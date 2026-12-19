@@ -68,7 +68,11 @@ function createExtensionTrustStore(userDataDirectory) {
     })
   }
 
-  return { load, evaluate, trust, revoke }
+  function forget(canonicalPath) {
+    return update(data => { data.records = data.records.filter(record => record.canonicalPath !== canonicalPath) })
+  }
+
+  return { load, evaluate, trust, revoke, forget }
 }
 
 module.exports = { createExtensionTrustStore }

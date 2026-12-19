@@ -58,6 +58,16 @@ function discoverModelBindings(catalog, input) {
       providerType, modality: query.modality, inputModes, supportedResolutions,
       available: reason === null, reason, reasonMessage: reason ? REASONS[reason] : null })
   }
+  for (const item of catalog.extensionProviders ?? []) {
+    if (!validString(item.extensionId, 150) || !validString(item.id, 200) || !Array.isArray(item.kinds)
+        || query.modality === 'text' || !item.kinds.includes(query.modality)) continue
+    const reason = query.aspect ? 'ASPECT_NOT_DECLARED' : query.resolution ? 'RESOLUTION_NOT_DECLARED'
+      : query.referenceInputs.some(mode => mode !== 'text') ? 'UNSUPPORTED_INPUT' : null
+    bindings.push({ id: item.id, displayName: validString(item.title, 256) ? item.title : item.id,
+      providerId: 'extension:' + item.extensionId, providerName: item.extensionId, providerType: 'extension',
+      source: 'extension', modality: query.modality, inputModes: ['text'], supportedResolutions: [],
+      available: !reason, reason, reasonMessage: reason ? REASONS[reason] : null })
+  }
   bindings.sort((a, b) => Number(b.available) - Number(a.available) || a.providerName.localeCompare(b.providerName) || a.displayName.localeCompare(b.displayName))
   return { query, bindings }
 }

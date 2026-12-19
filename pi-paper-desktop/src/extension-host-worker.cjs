@@ -46,12 +46,27 @@ function registry(extensionId) {
       if (typeof id !== 'string' || !id.trim() || items.some(other => other[key] === id)) {
         throw new Error('Invalid or duplicate ' + group + ' identifier')
       }
+      if (group !== 'tools' && (typeof item.title !== 'string' || !item.title.trim() ||
+          (item.description != null && typeof item.description !== 'string'))) throw new Error('Missing title: ' + id)
+      if (group === 'mediaProviders' && (extensionId.length > 150 || id.length > 200 || !Array.isArray(item.kinds) || !item.kinds.length ||
+          item.kinds.some(kind => !['image', 'video', 'audio'].includes(kind)))) throw new Error('Invalid provider: ' + id)
       if (group === 'nodeTypes' && (!api.baseTypes.includes(item.baseType) || !item.schema ||
-          !Array.isArray(item.ports?.inputs) || !Array.isArray(item.ports?.outputs))) {
+          typeof item.schema !== 'object' || Array.isArray(item.schema) ||
+          [item.ports?.inputs, item.ports?.outputs].some(list => !Array.isArray(list) ||
+            list.some(port => typeof port?.id !== 'string' || !port.id.trim() || !api.baseTypes.includes(port.type)
+              || (port.title != null && typeof port.title !== 'string')) ||
+            new Set(list.map(port => port.id)).size !== list.length))) {
         throw new Error('Invalid node type: ' + id)
       }
       if (operation) {
         if (typeof execute !== 'function') throw new Error('Missing execute for ' + id)
+        if (group === 'nodeTypes') {
+          const run = execute
+          execute = ctx => {
+            if (!virtualModules['typebox/value'].Value.Check(item.schema, ctx.params)) throw new Error('节点参数不符合扩展定义。')
+            return run(ctx)
+          }
+        }
         functions.set(operation + ':' + id, execute)
       }
       items.push({ ...item, extensionId })

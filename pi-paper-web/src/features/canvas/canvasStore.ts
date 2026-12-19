@@ -308,7 +308,7 @@ export function nodeMediaUrl(n: NodePayload | undefined): string {
 }
 
 export function mergeHydrateNode(server: NodePayload, local?: NodePayload): NodePayload {
-  if (!local) return server
+  if (!local || server.params?.customNode) return server
   const sUrl = nodeMediaUrl(server)
   const lUrl = nodeMediaUrl(local)
   const params = { ...(server.params || {}) }

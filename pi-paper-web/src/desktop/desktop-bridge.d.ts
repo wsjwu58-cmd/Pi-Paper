@@ -92,7 +92,7 @@ export interface DesktopModelCapabilityQuery {
 }
 export interface DesktopModelCapabilityResult {
   query: DesktopModelCapabilityQuery
-  bindings: Array<{ id: string; displayName: string; providerId: string; providerName: string; providerType: 'local' | 'cloud';
+  bindings: Array<{ id: string; displayName: string; providerId: string; providerName: string; providerType: 'local' | 'cloud' | 'extension'; source?: 'extension';
     modality: DesktopModelCapabilityQuery['modality']; inputModes: string[]; supportedResolutions: string[];
     available: boolean; reason: string | null; reasonMessage: string | null }>
 }
@@ -945,7 +945,7 @@ export interface DesktopCreateGenerationTaskInput {
   nodeId: string
   prompt: string
   idempotencyKey: string
-  providerType: 'local' | 'cloud'
+  providerType: 'local' | 'cloud' | 'extension'
   providerId?: string
   modelId?: string
   modality: 'text' | 'image' | 'audio' | 'video'
@@ -1197,7 +1197,68 @@ export interface DesktopMcpProviderInputRequest {
   credentialFields: string[]
 }
 
+export type ExtensionBaseType = 'text' | 'image' | 'video' | 'audio' | 'compose'
+export interface ExtensionPort { id: string; type: ExtensionBaseType; title?: string; required?: boolean; multiple?: boolean }
+export interface RegisteredExtensionCommand {
+  extensionId: string
+  id: string
+  title: string
+  description?: string
+  scope?: 'selection' | 'canvas'
+}
+export interface RegisteredExtensionNodeType extends RegisteredExtensionCommand {
+  category: string
+  baseType: ExtensionBaseType
+  schema: Record<string, unknown>
+  ports: { inputs: ExtensionPort[]; outputs: ExtensionPort[] }
+}
+export interface DesktopCustomNodeInstance extends Pick<RegisteredExtensionNodeType, 'title' | 'baseType' | 'extensionId' | 'schema' | 'ports'> {
+  schemaVersion: 1
+  nodeTypeId: string
+  values: Record<string, unknown>
+  fallbackSnapshot: { capturedAt: string; summary: string; outputAssetId: string | null; outputText: string | null }
+}
+export interface DesktopExtensionList {
+  extensions: Array<{ extensionId: string; scope: 'global' | 'project' | 'extra'; digest: string; sourcePreview: string
+    status: 'trusted' | 'untrusted' | 'changed' | 'revoked' }>
+  diagnostics: Array<{ extensionId?: string; message: string }>
+  contributions: {
+    nodeTypes: RegisteredExtensionNodeType[]
+    canvasCommands: RegisteredExtensionCommand[]
+    exporters: Array<RegisteredExtensionCommand & { formats: string[] }>
+    tools: Array<{ extensionId: string; name: string }>
+    hooks: Array<{ extensionId: string; event: string }>
+    mediaProcessors: RegisteredExtensionCommand[]
+    mediaProviders: Array<RegisteredExtensionCommand & { kinds: Array<'image' | 'video' | 'audio'> }>
+  }
+}
+export interface DesktopExtensionPrompt {
+  requestId: string
+  projectId: string
+  canvasId: string
+  extensionId: string
+  method: 'notify' | 'confirm' | 'select' | 'input' | 'form'
+  args: unknown[]
+  dismissed?: boolean
+}
+export interface DesktopExtensions {
+  list(projectId?: string): Promise<DesktopExtensionList>
+  trust(projectId: string | undefined, extensionId: string, reviewedDigest?: string): Promise<DesktopExtensionList>
+  revoke(projectId: string | undefined, extensionId: string): Promise<DesktopExtensionList>
+  reload(projectId?: string): Promise<DesktopExtensionList>
+  importLocal(projectId?: string, scope?: 'global' | 'project'): Promise<DesktopExtensionList>
+  executeNode(input: { projectId: string; canvasId: string; nodeId: string; expectedVersion: number }): Promise<{
+    version: number; node: Node; canvas: DesktopCanvas
+  }>
+  executeCommand(input: { projectId: string; canvasId: string; extensionId: string; commandId: string
+    selectedNodeIds: string[]; params: Record<string, unknown>; kind?: 'command' | 'exporter' }): Promise<unknown>
+  respondUiPrompt(input: { requestId: string; value?: unknown; cancelled?: boolean }): Promise<boolean>
+  subscribeUiPrompt(listener: (event: DesktopExtensionPrompt) => void): () => void
+  subscribeChanges(listener: (event: { projectId?: string; canvasChanged?: boolean; previous?: DesktopCanvas; version?: number }) => void): () => void
+}
+
 export interface DesktopBridge {
+  extensions: DesktopExtensions
   localMcpConnector: {
     get(projectId: string, packageId: string, componentId: string): Promise<{ executable: string; toolName: string | null } | null>
     clear(projectId: string, packageId: string, componentId: string): Promise<null>

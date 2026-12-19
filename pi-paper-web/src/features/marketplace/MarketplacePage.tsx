@@ -11,13 +11,14 @@ import { OnlineCatalog, catalogText } from './OnlineCatalog'
 import { PresetPreferences } from './PresetPreferences'
 import { LocalMcpConnectorPanel } from './LocalMcpConnectorPanel'
 import { McpClientConnectPanel } from './McpClientConnectPanel'
+import { CodeExtensions } from './CodeExtensions'
 import { NodeDefinitionEditor } from './NodeDefinitionEditor'
 import { ModelCapabilityPreview } from './ModelCapabilityPreview'
 import { basicNodeCatalog } from '@/features/canvas/nodeDefinitionCatalog'
 
 type ComponentType = MarketplacePackage['components'][number]['type']
 type MarketplaceComponent = MarketplacePackage['components'][number]
-type Filter = 'all' | 'installed' | 'project' | ComponentType
+type Category = 'all' | 'installed' | 'project' | 'node' | 'workflow' | 'skill' | 'mcp' | 'asset'
 
 const componentLabels: Record<ComponentType, string> = {
   director_scene: '导演场景', director_camera: '导演机位', director_motion: '运镜路径',
@@ -32,11 +33,28 @@ const componentLabels: Record<ComponentType, string> = {
   skill: 'Skill',
 }
 
-const filters: { value: Filter; label: string }[] = [
+const componentCategory: Record<ComponentType, Exclude<Category, 'all' | 'installed' | 'project'>> = {
+  node_definition: 'node', preset: 'node',
+  template: 'workflow', workflow_recipe: 'workflow', director_scene: 'workflow', director_camera: 'workflow',
+  director_motion: 'workflow', storyboard: 'workflow', selection_command: 'workflow',
+  skill: 'skill', agent_role: 'skill',
+  connector: 'mcp',
+  asset: 'asset', poster_layout: 'asset', media_tool: 'asset',
+}
+
+const categoryLabels: Record<Exclude<Category, 'all' | 'installed' | 'project'>, string> = {
+  node: '节点', workflow: '工作流', skill: 'Skill', mcp: 'MCP', asset: '素材',
+}
+
+const filters: { value: Category; label: string }[] = [
   { value: 'all', label: '全部' },
   { value: 'installed', label: '已安装' },
   { value: 'project', label: '本项目创作' },
-  ...Object.entries(componentLabels).map(([value, label]) => ({ value: value as ComponentType, label })),
+  { value: 'node', label: '节点' },
+  { value: 'workflow', label: '工作流' },
+  { value: 'skill', label: 'Skill' },
+  { value: 'mcp', label: 'MCP' },
+  { value: 'asset', label: '素材' },
 ]
 
 const marketplaceErrors: Record<string, string> = {
@@ -69,20 +87,26 @@ function componentLabel(type: ComponentType) {
   return uiText(componentLabels[type] ?? type)
 }
 
+function componentMatches(component: MarketplaceComponent, filter: Category) {
+  if (filter === 'all' || filter === 'project') return true
+  if (filter === 'installed') return component.installed
+  return componentCategory[component.type] === filter
+}
+
 /** Search and filtering use the public package metadata; component content is never rendered here. */
-export function filterMarketplacePackages(packages: MarketplacePackage[], filter: Filter, keyword: string) {
+export function filterMarketplacePackages(packages: MarketplacePackage[], filter: Category, keyword: string) {
   const query = keyword.trim().toLocaleLowerCase()
   return packages.filter((item) => {
-    const matchingComponents = item.components.filter((component) => filter === 'all' || filter === 'project' || (filter === 'installed' ? component.installed : component.type === filter))
+    const matchingComponents = item.components.filter((component) => componentMatches(component, filter))
     const matchesFilter = filter === 'all' || (filter === 'project' ? item.source === 'project' : matchingComponents.length > 0)
-    const text = [uiText(item.name), uiText(item.description), uiText(item.author), ...matchingComponents.flatMap((component) => [uiText(component.name), uiText(component.description), componentLabel(component.type)])]
+    const text = [uiText(item.name), uiText(item.description), uiText(item.author), ...matchingComponents.flatMap((component) => [uiText(component.name), uiText(component.description), componentLabel(component.type), uiText(categoryLabels[componentCategory[component.type]])])]
       .join(' ').toLocaleLowerCase()
     return matchesFilter && (!query || text.includes(query))
   })
 }
 
-function packageTypes(item: MarketplacePackage) {
-  return [...new Set(item.components.map((component) => component.type))]
+function packageCategories(item: MarketplacePackage) {
+  return [...new Set(item.components.map((component) => componentCategory[component.type]))]
 }
 
 function skillGroup(component: MarketplaceComponent | undefined) {
@@ -118,7 +142,7 @@ export function MarketplacePage() {
   const [loadFailed, setLoadFailed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(null)
-  const [filter, setFilter] = useState<Filter>('all')
+  const [filter, setFilter] = useState<Category>('all')
   const [keyword, setKeyword] = useState('')
   const [detailId, setDetailId] = useState<string | null>(null)
   const [selected, setSelected] = useState<string[]>([])
@@ -252,6 +276,8 @@ export function MarketplacePage() {
         {project && <button type="button" onClick={() => navigate(`/canvas/${encodeURIComponent(project.canvasId)}`)} className="inline-flex items-center gap-1 text-sm font-semibold text-[#315a96] hover:text-[#173f85]">{uiText('返回画布')}<ArrowRight size={15} /></button>}
       </div>
 
+      {!loading && !detail && window.vibepaperDesktop?.extensions && <CodeExtensions projectId={project?.projectId} />}
+
       {creatingNode && project && !detail && <NodeDefinitionEditor projectId={project.projectId} onClose={() => setCreatingNode(false)} onSaved={async (item) => { await refresh(); setCreatingNode(false); setDetailId(item.id); setSelected([]); setNotice({ tone: 'success', text: uiText('节点定义已保存。选择组件安装并启用后可在画布新建。') }) }} />}
 
       {notice && <div role={notice.tone === 'error' ? 'alert' : 'status'} className={`mb-6 rounded-xl border px-4 py-3 text-sm leading-6 ${notice.tone === 'error' ? 'border-red-200 bg-red-50 text-red-700' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>{notice.text}</div>}
@@ -321,7 +347,7 @@ export function MarketplacePage() {
             </div>
             <label className="flex h-10 w-full items-center gap-2 rounded-xl border border-[#e2e9f3] bg-white px-3 text-[#95a0b1] sm:w-64"><Search size={16} /><input value={keyword} onChange={(event) => setKeyword(event.target.value)} placeholder={uiText('搜索插件和组件')} aria-label={uiText('搜索插件和组件')} className="min-w-0 flex-1 bg-transparent text-sm text-[#24334a] outline-none placeholder:text-[#a4adbb]" /></label>
           </div>
-          {filter === 'node_definition' && <div className="mb-5 rounded-2xl border border-[#e2e9f3] bg-white p-5 text-sm text-[#69768a]"><strong>{uiText('基础节点')}</strong><p className="mt-1 text-xs">{uiText('选择本项目新建菜单中的基础节点；已有节点仍可编辑。')}</p><div className="mt-3 flex flex-wrap gap-3">{basicNodeCatalog(hiddenBasicNodes).map((node) => <label key={node.type} className="inline-flex items-center gap-1.5"><input type="checkbox" aria-label={uiText('新建菜单显示{0}', { 0: uiText(node.label) })} checked={node.visible} disabled={!project || busy} onChange={(event) => setBasicVisibility(node.type, event.target.checked)} />{uiText(node.label)}</label>)}</div><p className="mt-2 text-xs">{uiText('自定义节点安装启用后出现在本项目菜单。')}</p></div>}
+          {filter === 'node' && <div className="mb-5 rounded-2xl border border-[#e2e9f3] bg-white p-5 text-sm text-[#69768a]"><strong>{uiText('基础节点')}</strong><p className="mt-1 text-xs">{uiText('选择本项目新建菜单中的基础节点；已有节点仍可编辑。')}</p><div className="mt-3 flex flex-wrap gap-3">{basicNodeCatalog(hiddenBasicNodes).map((node) => <label key={node.type} className="inline-flex items-center gap-1.5"><input type="checkbox" aria-label={uiText('新建菜单显示{0}', { 0: uiText(node.label) })} checked={node.visible} disabled={!project || busy} onChange={(event) => setBasicVisibility(node.type, event.target.checked)} />{uiText(node.label)}</label>)}</div><p className="mt-2 text-xs">{uiText('自定义节点安装启用后出现在本项目菜单。')}</p></div>}
           <div className="mb-4 flex items-center justify-between text-sm text-[#8995a7]"><span>{uiText('共 {0} 个插件包', { 0: visible.length })}</span>{project && <span>{uiText('当前项目已安装 {0} 个组件', { 0: installedCount })}</span>}</div>
           {visible.length ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{visible.map((item) => <PackageCard key={item.id} item={item} onOpen={() => openDetail(item)} />)}</div> : <div className="rounded-2xl border border-dashed border-[#d8e0eb] bg-white py-16 text-center text-[#8490a3]"><PackageOpen size={30} className="mx-auto mb-3" /><p className="font-semibold text-[#59677c]">{uiText('没有找到匹配的插件包')}</p><p className="mt-1 text-sm">{uiText('试试其他分类或搜索词，也可以导入本地包。')}</p></div>}
           <UsageGuide />
@@ -338,7 +364,7 @@ export function PackageCard({ item, onOpen }: { item: MarketplacePackage; onOpen
   return <button type="button" onClick={onOpen} className="group flex min-h-[216px] w-full flex-col rounded-2xl border border-[#e2e9f3] bg-white p-5 text-left transition hover:-translate-y-0.5 hover:border-[#b8c9e2] hover:shadow-[0_10px_28px_rgba(35,65,110,0.08)]">
     <div className="flex w-full items-start gap-3"><PackageMark /><div className="min-w-0 flex-1"><div className="flex items-center justify-between gap-2"><h3 className="truncate text-base font-bold text-[#23324a]">{uiText(item.name)}</h3><ChevronRight size={17} className="shrink-0 text-[#a8b4c5] group-hover:text-[#315a96]" /></div><p className="mt-1 text-xs text-[#95a0b1]">{uiText(item.author)} · v{item.version}</p></div></div>
     <p className="mt-4 line-clamp-2 flex-1 text-sm leading-6 text-[#718096]">{uiText(item.description)}</p>
-    <div className="mt-4 flex flex-wrap items-center gap-1.5">{packageTypes(item).map((type) => <span key={type} className="rounded-md bg-[#f1f4f8] px-2 py-1 text-xs text-[#647086]">{componentLabel(type)}</span>)}</div>
+    <div className="mt-4 flex flex-wrap items-center gap-1.5">{packageCategories(item).map((category) => <span key={category} className="rounded-md bg-[#f1f4f8] px-2 py-1 text-xs text-[#647086]">{uiText(categoryLabels[category])}</span>)}</div>
     <div className="mt-4 flex w-full items-center justify-between border-t border-[#f0f3f7] pt-3 text-xs text-[#95a0b1]"><span>{packageSource(item, language)}</span><span className={installed ? 'inline-flex items-center gap-1 text-emerald-700' : ''}>{installed ? <><Check size={13} />{uiText('已安装 {0}/{1}', { 0: installed, 1: item.components.length })}</> : uiText('查看详情')}</span></div>
   </button>
 }

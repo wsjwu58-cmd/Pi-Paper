@@ -32,7 +32,7 @@ export async function submitNodeTask(
   modelType: string,
   modelParams: Record<string, unknown>,
   estimatedCost = 8,
-  desktopOptions?: { providerType?: 'local' | 'cloud'; providerId?: string; modelId?: string },
+  desktopOptions?: { providerType?: 'local' | 'cloud' | 'extension'; providerId?: string; modelId?: string },
 ) {
   if (isDesktopRuntime()) {
     const bridge = window.vibepaperDesktop
@@ -42,7 +42,7 @@ export async function submitNodeTask(
     const initialCanvas = useCanvasStore.getState().canvas
     if (!initialCanvas) throw new Error(uiText("画布尚未加载，无法创建本地任务。"))
     const initialNode = useCanvasStore.getState().nodes.find((item) => sid(item.id) === sid(nodeId))?.data.node
-    if (initialNode?.params.nodeDefinition) {
+    if (initialNode?.params.nodeDefinition || desktopOptions?.providerType === 'extension') {
       const { flushCanvasPersistence } = await import('../canvasPersistence')
       await flushCanvasPersistence(activeProject.projectId, sid(initialCanvas.canvas.id))
     }
@@ -62,7 +62,7 @@ export async function submitNodeTask(
         if (!audioModel?.available || audioModel.modelId !== 'local-sapi-tts') {
           throw new Error(uiText("Windows SAPI 本地语音模型在当前平台不可用。"))
         }
-      } else if (desktopOptions?.providerType !== 'cloud' || !desktopOptions.providerId || !desktopOptions.modelId) {
+      } else if ((desktopOptions?.providerType !== 'cloud' && desktopOptions?.providerType !== 'extension') || !desktopOptions.providerId || !desktopOptions.modelId) {
         throw new Error(uiText("请选择已配置并启用的官方音频模型。"))
       }
     }

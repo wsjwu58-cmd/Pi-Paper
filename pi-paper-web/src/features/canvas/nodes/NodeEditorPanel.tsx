@@ -1,5 +1,5 @@
 import { t as uiText, useUiLanguage } from '@/lib/i18n'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   ArrowLeftRight,
@@ -34,6 +34,8 @@ import { ModelPicker } from '@/components/ui/ModelPicker'
 import { useCanvasStore, type FlowNode } from '../canvasStore'
 import { useSoftPresence } from '../canvasMotion'
 import { readNodeDefinition, renderNodeDefinitionPrompt } from '../nodeDefinitionCatalog'
+import type { DesktopCustomNodeInstance } from '@/desktop/desktop-bridge'
+import { CustomExtensionNodeFields, ExtensionNodeContext } from './CustomExtensionNodeFields'
 import { NodeDefinitionFields } from './NodeDefinitionFields'
 import { isDesktopRuntime } from '../canvasPort'
 import { toastError, toastSuccess } from '@/components/ui/Toast'
@@ -801,7 +803,17 @@ function aspectOptionsForModel(model: DesktopModelInfo | undefined, desktopMode:
 }
 
 /** 选中编辑对话框：参考区 + 提示词 + 底栏生成 */
-export function NodeEditorDialog({
+export function NodeEditorDialog(props: Parameters<typeof StandardNodeEditorDialog>[0]) {
+  const { node } = props
+  const custom = node.params?.customNode as DesktopCustomNodeInstance | undefined
+  if (custom?.schemaVersion === 1) return <CustomExtensionNodeFields nodeId={sid(node.id)} instance={custom}
+    onChange={values => useCanvasStore.getState().updateNodePayload(node.id, {
+      params: { ...node.params, customNode: { ...custom, values } },
+    })} />
+  return <StandardNodeEditorDialog {...props} />
+}
+
+function StandardNodeEditorDialog({
   node,
   models,
   latest,
@@ -889,7 +901,9 @@ export function NodeEditorDialog({
     window.addEventListener('vp-desktop-model-catalog-changed', refresh)
     return () => window.removeEventListener('vp-desktop-model-catalog-changed', refresh)
   }, [refetchDesktopCatalog])
-  const desktopModels = desktopCatalog.models
+  const extensionModels = useContext(ExtensionNodeContext)?.models
+  const desktopModels = useMemo(() => extensionModels?.length
+    ? [...desktopCatalog.models, ...extensionModels] : desktopCatalog.models, [desktopCatalog.models, extensionModels])
   const upstream = useUpstreamRefs(nodeId)
   const excludedIds = useMemo(
     () => new Set(((node.params.excludedRefIds as string[]) ?? []).map(String)),
@@ -1031,7 +1045,7 @@ export function NodeEditorDialog({
   useEffect(() => {
     setPrompt(stripLegacyReferenceFidelity((node.params.prompt as string) ?? ''))
     const raw = (node.params.model as string) || preferred || ''
-    const allowed = typeModels.some((m) => m.name === raw) ? raw : preferred || ''
+    const allowed = raw.startsWith('extension:') || typeModels.some((m) => m.name === raw) ? raw : preferred || ''
     setModel(allowed)
   }, [desktopMode, node.id, node.params.prompt, node.params.model, preferred, typeModels])
 
@@ -1168,6 +1182,11 @@ export function NodeEditorDialog({
     params.model = value
     if (node.type === 'audio') params.audioMode = desktopAudioModeForModel(chosen) ?? audioMode
 
+    if (chosen.providerType === 'extension') {
+      setCount(1)
+      useCanvasStore.getState().updateNodePayload(node.id, { params: { ...params, count: 1 } })
+      return
+    }
     const defaults = chosen.defaultParams ?? {}
     const nextAspects = aspectOptionsForModel(chosen, true)
     const nextAspect = nextAspects.includes(String(defaults.ratio))
@@ -1321,6 +1340,13 @@ export function NodeEditorDialog({
       if (!effectivePrompt.trim() && !(desktopMode && selectedDesktopModel?.operation === 'voice-change' && refsForUi.some((ref) => ref.kind === 'audio' && ref.url))) {
         setErr(uiText("请填写提示词或添加参考"))
         setBusy(false)
+        return
+      }
+      if (selectedDesktopModel?.providerType === 'extension') {
+        if (refsForUi.some(ref => ref.kind !== 'text')) throw new Error(uiText('此扩展提供方仅支持文本输入。'))
+        if (definition) persistNodeParams({ nodeDefinitionReferenceTexts: refTexts })
+        await submitNodeTask(node.id, selectedDesktopModel.name, { prompt: effectivePrompt, referenceTexts: refTexts }, 0,
+          { providerType: 'extension', providerId: selectedDesktopModel.providerId, modelId: selectedDesktopModel.apiModelId })
         return
       }
       const resolutionParameters = resolveNodeResolution(node.type, selectedModel, selectedResKey, desktopMode, effectiveAspect)
@@ -1646,7 +1672,7 @@ export function NodeEditorDialog({
         desktopProviderNames={desktopMode ? desktopCatalog.providerNames : undefined}
         onConfigureModels={desktopMode ? configureModels : undefined}
         onChange={applyDesktopModel} />
-      {desktopMode && (node.type === 'image' || node.type === 'video') && (
+      {desktopMode && selectedDesktopModel?.providerType !== 'extension' && (node.type === 'image' || node.type === 'video') && (
         <MediaSpecificationPicker mediaType={node.type} aspect={effectiveAspect} aspectOptions={effectiveAspectOptions}
           resolution={selectedResKey} resolutionOptions={resolutionOptions}
           duration={node.type === 'video' ? duration : undefined} durationCapability={durationCapability}
@@ -1681,7 +1707,7 @@ export function NodeEditorDialog({
             setGenerateAudio(event.target.checked); persistNodeParams({ generate_audio: event.target.checked })
           }} />{uiText("音频")}</label>
       )}
-      {desktopMode && node.type === 'audio' && audioMode === 'speech' && (
+      {desktopMode && selectedDesktopModel?.providerType !== 'extension' && node.type === 'audio' && audioMode === 'speech' && (
         voiceOptions.length ? <PortalChoiceSelect value={voiceId || voiceOptions[0].id} label={uiText("音色")}
           options={voiceOptions.map(({ id, label }) => ({ value: id, label }))} onChange={changeVoice} />
           : selectedDesktopModel?.providerId !== 'local-sapi-tts' && <button type="button" onClick={configureModels}

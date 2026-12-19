@@ -64,6 +64,7 @@ export function SplitNodeLayout({
   const nodeId = sid(node.id)
   const badge = statusBadge(node.status)
   const ringCls = selected ? 'ring-[#111]/35' : 'ring-black/5'
+  const custom = node.params.customNode as { title?: string } | undefined
   const expanded = selected
   const shellRef = useRef<HTMLDivElement>(null)
   useAnimatedNodeGeometry(nodeId, shellRef)
@@ -88,7 +89,7 @@ export function SplitNodeLayout({
       <SoftCollapse open={expanded} className="w-full">
         <div className="mb-1.5 flex items-center justify-center gap-1.5 text-[11px] font-semibold text-[#8e8e93]">
           <Icon size={12} />
-          <span>{uiText(readNodeDefinition(node.params.nodeDefinition)?.snapshot.name ?? label)}</span>
+          <span>{custom?.title ?? uiText(readNodeDefinition(node.params.nodeDefinition)?.snapshot.name ?? label)}</span>
           <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${badge.cls}`}>{uiText(badge.text)}</span>
         </div>
       </SoftCollapse>
@@ -113,7 +114,7 @@ export function SplitNodeLayout({
             }}
           />
           <div className={mediaFrame ? 'p-0' : expanded ? 'px-3 py-2.5' : 'px-3.5 py-3'}>
-            {expanded && topUpload && (
+            {expanded && !custom && topUpload && (
               <div className={mediaFrame ? 'absolute right-2 top-2 z-10' : 'mb-1.5 flex justify-end'}>
                 <label
                   className={`nodrag nowheel flex h-6 w-6 items-center justify-center rounded-lg bg-[#f0f0f2] ring-1 ring-black/6 ${topUpload.unavailableReason ? 'cursor-not-allowed text-[#b0b0b8]' : 'cursor-pointer text-[#888] hover:bg-[#e8e8ec]'}`}

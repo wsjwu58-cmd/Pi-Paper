@@ -15,7 +15,7 @@ export function desktopProviderLabel(providerId: string, catalogName: string): s
 
 export type DesktopModelInfo = Omit<ModelInfo, 'id'> & {
   id: string
-  providerType: 'local' | 'cloud'
+  providerType: 'local' | 'cloud' | 'extension'
   providerId: string
   brandId: string
   operation?: string

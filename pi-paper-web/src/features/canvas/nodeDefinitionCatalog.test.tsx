@@ -27,7 +27,7 @@ describe('custom node catalog', () => {
     expect(compatibleNodeType('video', 'image', 'upstream')).toBe(true)
     expect(compatibleNodeType('text', 'image', 'upstream')).toBe(false)
     expect(filterMarketplacePackages([item], 'project', '')).toEqual([item])
-    expect(filterMarketplacePackages([item], 'node_definition', '棚拍')).toEqual([item])
+    expect(filterMarketplacePackages([item], 'node', '棚拍')).toEqual([item])
   })
   it('creates a deterministic immutable definition reference and renders fields without HTML', async () => {
     const [entry] = projectNodeCatalog([item])

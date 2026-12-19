@@ -140,6 +140,11 @@ export function desktopNodePayload(node: Node): NodePayload {
   if (data.assetId !== undefined && payload.params.assetId === undefined) {
     payload.params.assetId = data.assetId
   }
+  const fallback = record(record(payload.params.customNode).fallbackSnapshot)
+  if (typeof fallback.outputText === 'string') payload.params.lastOutputText ??= fallback.outputText
+  if (typeof fallback.outputAssetId === 'string') {
+    payload.params.lastOutputUrl ??= 'vibe://app/assets/' + fallback.outputAssetId
+  }
   return payload
 }
 
@@ -210,6 +215,7 @@ function desktopFlowEdge(edge: Edge): Edge {
   const { edge: _edge, ...renderData } = data
   return {
     ...edge,
+    targetHandle: String(old.targetPort ?? edge.targetHandle ?? 'input'),
     id: sid(edge.id),
     source: sid(edge.source),
     target: sid(edge.target),
@@ -221,7 +227,7 @@ function desktopFlowEdge(edge: Edge): Edge {
         sourceNodeId: sid(edge.source),
         sourcePort: String(edge.sourceHandle ?? old.sourcePort ?? 'output'),
         targetNodeId: sid(edge.target),
-        targetPort: String(edge.targetHandle ?? old.targetPort ?? 'input'),
+        targetPort: String(old.targetPort ?? edge.targetHandle ?? 'input'),
         valid: data.valid !== false,
       },
     },

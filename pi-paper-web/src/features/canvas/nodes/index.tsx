@@ -742,6 +742,7 @@ const TextNodeView = memo(function TextNodeView(props: NodeProps<FlowNode>) {
             <textarea
               data-text-output-area
               className="nodrag nowheel h-full max-h-[108px] w-full resize-none whitespace-pre-wrap bg-transparent px-0 py-0 text-[12px] leading-relaxed text-[#222] outline-none placeholder:text-[#b0b0b8]"
+              readOnly={Boolean(node.params.customNode)}
               value={displayOutput}
               placeholder={uiText("生成结果…")}
               onMouseDown={(e) => e.stopPropagation()}
@@ -1218,7 +1219,7 @@ const ComposeNodeView = memo(function ComposeNodeView(props: NodeProps<FlowNode>
             )}
           </div>
         }
-        bottom={
+        bottom={node.params.customNode ? <SplitNodeEditor node={node} models={props.data.models ?? []} latest={latest} selected={selected} /> :
           <div className="nodrag nowheel flex flex-col">
             <div className="flex items-center justify-between border-b border-black/6 px-3.5 py-2.5">
               <span className="text-[13px] font-bold text-[#222]">{uiText("时间线")}</span>

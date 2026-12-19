@@ -17,7 +17,7 @@ const path = require('node:path')
 const fs = require('node:fs/promises')
 const nativeFs = require('node:fs')
 const { Readable } = require('node:stream')
-const { randomUUID } = require('node:crypto')
+const { createHash, randomUUID } = require('node:crypto')
 const { createProviderNetworkProbe } = require('./provider-network.cjs')
 const { workerProxyEnvironment } = require('./worker-network.cjs')
 const { pathToFileURL } = require('node:url')
@@ -63,6 +63,7 @@ const { registerCanvasMediaIpc } = require('./canvas-media.cjs')
 const { createProviderSettings } = require('./provider-settings.cjs')
 const { createMcpMainService } = require('./mcp-main-service.cjs')
 const { registerMarketplaceIpc } = require('./marketplace-ipc.cjs')
+const { createExtensionRpc, registerExtensionIpc, extensionList } = require('./extension-ipc.cjs')
 const { createExtensionHostManager } = require('./extension-host-manager.cjs')
 const { executeCreatorExtensions } = require('./creator-extensions.cjs')
 const { executeCreatorMarketplace } = require('./creator-marketplace.cjs')
@@ -140,7 +141,8 @@ const developmentUrl = process.env.VITE_DEV_SERVER_URL
 async function discoverDesktopModelBindings(query) {
   const registry = await providerSettings.snapshot()
   const models = await getUnifiedAgentModelDirectory(registry)
-  return discoverModelBindings({ models, providers: registry.providers }, query)
+  const { contributions } = await extensionList(extensionHostManager, activeProjectDirectory)
+  return discoverModelBindings({ models, providers: registry.providers, extensionProviders: contributions.mediaProviders }, query)
 }
 
 function getOfficialCatalog() {
@@ -545,8 +547,8 @@ async function createAgentWorker() {
           : snapshot?.hooks.some(item => item.extensionId === extensionId && item.id === id && item.event === params.type)
         if (!registered) throw new Error('EXTENSION_NOT_TRUSTED')
         try {
-          const result = tool ? await extensionHostManager.invokeTool({ extensionId, name, params })
-            : await extensionHostManager.invokeHook({ extensionId, id, params }, { timeoutMs: 5000 })
+          const result = tool ? await extensionHostManager.invokeTool({ extensionId, name, params }, { directory, snapshot })
+            : await extensionHostManager.invokeHook({ extensionId, id, params }, { directory, snapshot, timeoutMs: 5000 })
           authorize()
           return result
         } catch (error) {
@@ -919,6 +921,24 @@ async function drainTaskQueue(projectId) {
       let model
       let inputPaths
       let workerParameters = parameters
+      if (task.providerType === 'local' && task.providerId.startsWith('extension:')) {
+        const directory = activeProjectDirectory
+        const extensionId = task.providerId.slice('extension:'.length)
+        const { extensionDigest, ...params } = parameters
+        const snapshot = await extensionHostManager.getSnapshot(directory)
+        if (!snapshot.extensions.some(item => item.extensionId === extensionId && item.status === 'trusted' && item.digest === extensionDigest)
+          || !snapshot.mediaProviders.some(item => item.extensionId === extensionId && item.id === task.modelId && item.kinds.includes(task.modality))) {
+          throw codedError('MODEL_UNAVAILABLE')
+        }
+        const result = await extensionHostManager.invokeMediaProvider({ extensionId, id: task.modelId,
+          params: { ...params, modality: task.modality, outputDirectory } }, { directory, snapshot, timeoutMs: 300000 })
+        const source = result?.outputFilePath
+        if (!path.isAbsolute(source) || !(await fs.lstat(source)).isFile()) throw codedError('INVALID_EXTENSION_OUTPUT')
+        const name = 'result-' + randomUUID() + path.extname(source)
+        await fs.copyFile(source, path.join(outputDirectory, name), nativeFs.constants.COPYFILE_EXCL)
+        await localCore.request('task:succeeded', { projectId, taskId: task.taskId, outputPath: 'generated/' + task.taskId + '/' + name })
+        continue
+      }
       if (task.modality === 'compose') {
         if (task.providerType !== 'local' || task.providerId !== COMPOSE_PROVIDER_ID
           || task.modelId !== COMPOSE_MODEL_ID) throw codedError('MODEL_UNAVAILABLE')
@@ -1653,8 +1673,8 @@ async function createGenerationTaskInStore(input, { assertAuthorized } = {}) {
     || input.prompt.length > 200_000 || typeof input.idempotencyKey !== 'string'
     || input.idempotencyKey.length < 1 || input.idempotencyKey.length > 255
     || !modalities.includes(input.modality)
-    || !['local', 'cloud'].includes(input.providerType)
-    || input.providerId !== undefined && (typeof input.providerId !== 'string' || input.providerId.length > 80)
+    || !['local', 'cloud', 'extension'].includes(input.providerType)
+    || input.providerId !== undefined && (typeof input.providerId !== 'string' || input.providerId.length > (input.providerType === 'extension' ? 160 : 80))
     || input.modelId !== undefined && (typeof input.modelId !== 'string' || !input.modelId.trim() || input.modelId.length > 256)
     || (input.parameters !== undefined && (!input.parameters || typeof input.parameters !== 'object' || Array.isArray(input.parameters)))) {
     throw codedError('INVALID_INPUT', '生成任务请求无效。')
@@ -1663,6 +1683,22 @@ async function createGenerationTaskInStore(input, { assertAuthorized } = {}) {
   let modelId
   let modelDefaults = {}
   let modelConstraints = {}
+  // The existing SQLite ledger records the local execution process. Reserve
+  // a separate provider namespace and pin the approved package for queued work.
+  if (input.providerType === 'extension') {
+    const snapshot = await extensionList(extensionHostManager, activeProjectDirectory)
+    const provider = snapshot.contributions.mediaProviders.find(item =>
+      'extension:' + item.extensionId === input.providerId && item.id === input.modelId && item.kinds.includes(input.modality))
+    if (!provider || input.modality === 'text' || (input.parameters?.count ?? 1) !== 1) throw codedError('MODEL_UNAVAILABLE')
+    const descriptor = snapshot.extensions.find(item => item.extensionId === provider.extensionId)
+    await assertAuthorized?.()
+    return localCore.request('task:create', {
+      projectId: input.projectId, canvasId: input.canvasId, canvasVersion: input.canvasVersion,
+      nodeId: input.nodeId, modality: input.modality, providerType: 'local',
+      providerId: input.providerId, modelId: input.modelId, idempotencyKey: input.idempotencyKey,
+      parameters: { ...input.parameters, prompt: input.prompt, extensionDigest: descriptor.digest },
+    })
+  }
   if (input.providerType === 'local') {
     const assertLocalBinding = (expectedProviderId, expectedModelId) => {
       if ((input.providerId !== undefined && input.providerId !== expectedProviderId)
@@ -1825,6 +1861,48 @@ function safeLocalAssetImportError(error) {
 function localAssetImportName(sourcePath) {
   const name = typeof sourcePath === 'string' ? path.basename(sourcePath) : ''
   return name.replace(/[\u0000-\u001f]/gu, '_').slice(0, 255) || '未命名文件'
+}
+
+function sendExtensionEvent(name, payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('desktop:extensions:' + name, payload)
+}
+
+async function withExtensionProject(projectId, operation) {
+  if (stopping || projectTransitionCount) throw new Error('PROJECT_CHANGED')
+  beginTaskCreation()
+  try {
+    const active = await localCore.request('project:get-active')
+    if (projectId != null && (!active || active.projectId !== projectId)) throw new Error('PROJECT_CHANGED')
+    return await operation(activeProjectDirectory)
+  } finally { finishTaskCreation() }
+}
+
+async function approveExtensionGeneration(extensionId, input, signal) {
+  const worker = agentWorker
+  const { projectId, canvasId, canvasVersion } = input
+  if (!worker || projectId !== agentProjectId || stopping || projectTransitionCount) return null
+  const digest = createHash('sha256').update(JSON.stringify(input)).digest('hex')
+  const plan = await worker.request('extension:plan-generation', { projectId, extensionId, canvasId, canvasVersion, digest })
+  const { response } = await dialog.showMessageBox(mainWindow, {
+    type: 'warning', message: '允许扩展使用宿主模型生成内容？',
+    detail: [extensionId, input.providerId + ' / ' + input.modelId,
+      input.providerType === 'cloud' ? '提示词和参考素材将发送至云端，可能产生费用。' : '使用本地模型。',
+      JSON.stringify(input, null, 2)].join('\n'),
+    buttons: ['取消', '确认生成'], defaultId: 0, cancelId: 0,
+  })
+  if (worker !== agentWorker) return null
+  const canvas = await localCore.request('canvas:load', { projectId, canvasId })
+  const ok = await worker.request('extension:resolve-generation', { ...plan, projectId, digest,
+    canvasVersion: canvas.version, accepted: response === 1 && !signal.aborted && canvas.version === canvasVersion })
+  return ok ? { ...input, idempotencyKey: 'extension:' + plan.actionId } : null
+}
+
+async function submitExtensionGeneration(input, signal) {
+  return withExtensionProject(input.projectId, async () => {
+    const task = await createGenerationTaskInStore(input, { assertAuthorized: () => signal.throwIfAborted() })
+    void scheduleTaskPump(input.projectId)
+    return task
+  })
 }
 
 function registerProjectIpc() {
@@ -3536,8 +3614,13 @@ if (hasSingleInstanceLock) {
         volcengine: { read: getArkApiKey, clear: clearArkApiKey },
       },
     })
-    extensionHostManager = createExtensionHostManager({ userDataDirectory: app.getPath('userData') })
     localCore = startLocalCore()
+    const extensionRpc = createExtensionRpc({ core: localCore, activeDirectory: () => activeProjectDirectory,
+      send: sendExtensionEvent, approve: approveExtensionGeneration, submit: submitExtensionGeneration })
+    extensionHostManager = createExtensionHostManager({ userDataDirectory, ...extensionRpc })
+    registerExtensionIpc(ipcMain, { core: localCore, assertTrustedSender, extensionHostManager, userDataDirectory,
+      withProject: withExtensionProject, dialog, window: () => mainWindow, send: sendExtensionEvent,
+      respondUiPrompt: extensionRpc.respondUiPrompt })
     recentProjectCatalog = createRecentProjectCatalog({
       catalogFile: recentProjectsFile,
       legacyFile: recentProjectFile,

@@ -57,6 +57,26 @@ contextBridge.exposeInMainWorld('vibepaperDesktop', {
     select: (projectId, packageId, componentId, token, name) => ipcRenderer.invoke('desktop:marketplace:connector:select', projectId, packageId, componentId, token, name),
     run: (projectId, packageId, componentId, input) => ipcRenderer.invoke('desktop:marketplace:connector:run', projectId, packageId, componentId, input),
   },
+  extensions: {
+    list: projectId => ipcRenderer.invoke('desktop:extensions:list', projectId),
+    trust: (projectId, extensionId, digest) => ipcRenderer.invoke('desktop:extensions:trust', projectId, extensionId, digest),
+    revoke: (projectId, extensionId) => ipcRenderer.invoke('desktop:extensions:revoke', projectId, extensionId),
+    reload: projectId => ipcRenderer.invoke('desktop:extensions:reload', projectId),
+    importLocal: (projectId, scope) => ipcRenderer.invoke('desktop:extensions:import-local', projectId, scope),
+    executeNode: input => ipcRenderer.invoke('desktop:extensions:execute-node', input),
+    executeCommand: input => ipcRenderer.invoke('desktop:extensions:execute-command', input),
+    respondUiPrompt: input => ipcRenderer.invoke('desktop:extensions:respond-ui-prompt', input),
+    subscribeUiPrompt: listener => {
+      const handle = (_event, payload) => listener(payload)
+      ipcRenderer.on('desktop:extensions:ui-prompt', handle)
+      return () => ipcRenderer.removeListener('desktop:extensions:ui-prompt', handle)
+    },
+    subscribeChanges: listener => {
+      const handle = (_event, payload) => listener(payload)
+      ipcRenderer.on('desktop:extensions:changed', handle)
+      return () => ipcRenderer.removeListener('desktop:extensions:changed', handle)
+    },
+  },
   marketplace: {
     subscribeMarketplaceChanges: (listener) => {
       const handleEvent = (_event, payload) => listener(payload)

@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { MarketplaceComponent, MarketplacePackage } from '@/desktop/desktop-bridge'
+import { ExtensionCards } from './CodeExtensions'
 import { ComponentPreview, filterMarketplacePackages, PackageCard, UpdateConflictNotice } from './MarketplacePage'
 
 const example: MarketplacePackage = {
@@ -20,9 +21,9 @@ const example: MarketplacePackage = {
 describe('marketplace discovery and previews', () => {
   it('filters by installed state, component type, and component metadata', () => {
     expect(filterMarketplacePackages([example], 'installed', '')).toEqual([example])
-    expect(filterMarketplacePackages([example], 'preset', '柔和')).toEqual([example])
+    expect(filterMarketplacePackages([example], 'node', '柔和')).toEqual([example])
     expect(filterMarketplacePackages([example], 'asset', '柔和')).toEqual([])
-    expect(filterMarketplacePackages([example], 'template', '无匹配')).toEqual([])
+    expect(filterMarketplacePackages([example], 'workflow', '无匹配')).toEqual([])
     expect(filterMarketplacePackages([{ ...example, components: example.components.map((item) => ({ ...item, installed: false })) }], 'installed', '')).toEqual([])
   })
 
@@ -30,7 +31,10 @@ describe('marketplace discovery and previews', () => {
     const html = renderToStaticMarkup(<PackageCard item={example} onOpen={() => undefined} />)
     expect(html).toContain('内置目录')
     expect(html).toContain('已安装 1/4')
-    expect(html).toContain('画布模板')
+    expect(html).toContain('工作流')
+    expect(html).toContain('节点')
+    expect(html).toContain('Skill')
+    expect(html).toContain('素材')
   })
 
   it('previews actual template topology and prompts, preset parameters and Skill instructions as text', () => {
@@ -54,6 +58,7 @@ describe('marketplace discovery and previews', () => {
     expect(html).not.toContain('<script>')
     expect(html).toContain('&lt;script&gt;')
   })
+})
 
   it('identifies precisely which installed components block an update', () => {
     const removed = { ...example.components[0], updateConflict: 'removed' } as MarketplaceComponent
@@ -74,4 +79,16 @@ describe('marketplace discovery and previews', () => {
     expect(html).toContain('预览并排列镜头')
     expect(html).toContain('预览分镜表')
   })
-})
+
+  it('shows extension trust, escaped code, diagnostics and contribution counts', () => {
+    const html = renderToStaticMarkup(<ExtensionCards data={{
+      extensions: (['changed', 'revoked', 'trusted', 'untrusted'] as const).map(status => ({
+        extensionId: status, digest: 'f'.repeat(64), scope: 'project', status, sourcePreview: '<script>test</script>',
+      })),
+      contributions: { tools: [{ extensionId: 'trusted', name: 'hello' }], nodeTypes: [], canvasCommands: [],
+        mediaProviders: [], mediaProcessors: [], exporters: [], hooks: [] },
+      diagnostics: [{ message: 'Invalid entry' }],
+    }} busy={false} trust={() => {}} revoke={() => {}} />)
+    for (const text of ['代码已变更需重新信任', '已撤销', '已信任', '待信任', '工具 × 1', '信任并加载', '撤销信任', 'Invalid entry']) expect(html).toContain(text)
+    expect(html).toContain('&lt;script&gt;')
+  })

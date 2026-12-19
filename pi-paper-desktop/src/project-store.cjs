@@ -34,6 +34,7 @@ const MAX_AGENT_SESSION_HEADER_BYTES = 1024 * 1024
 const AGENT_BACKUP_DIRECTORIES = new Set(['sessions', 'memory', 'skills', 'session-memory', 'daily-memory', 'fragments'])
 const AGENT_BACKUP_EXTENSIONS = new Set(['.jsonl', '.json', '.md', '.zst'])
 const DIRECTOR_CAPTURE_ASSET_URL = /^vibe:\/\/app\/assets\/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/iu
+const { normalizeCustomNode, inputPort } = require('./extension-node-runtime.cjs')
 const { EDGE_COMPATIBLE_TARGET_TYPES } = require('./canvas-edge-types.cjs')
 const { validateNodeInstance, definitionDigest, resolveDefinitionGeneration, sameDefinition } = require('./node-definition.cjs')
 const { readState: readMarketplaceState } = require('./marketplace-storage.cjs')
@@ -43,8 +44,9 @@ const ASSET_NODE_MIME_PREFIX = Object.freeze({
   audio: 'audio/',
   text: 'text/',
   director: 'image/',
+  compose: 'video/',
 })
-const ASSET_NODE_LABEL = Object.freeze({ image: '图片', video: '视频', audio: '音频', text: '文本', director: '导演台' })
+const ASSET_NODE_LABEL = Object.freeze({ compose: '合成', image: '图片', video: '视频', audio: '音频', text: '文本', director: '导演台' })
 
 const ASSET_DB_SCHEMA = `
   CREATE TABLE assets (
@@ -604,6 +606,7 @@ function validateGraph(nodes, edges) {
     }
     const nodeParams = isRecord(node.data.params) ? node.data.params : isRecord(node.data.node?.params) ? node.data.node.params : {}
     if (nodeParams.nodeDefinition !== undefined) validateNodeInstance(nodeParams.nodeDefinition, node.type)
+    if (nodeParams.customNode !== undefined) normalizeCustomNode(nodeParams.customNode, node.type)
     nodeIds.add(node.id)
     nodeTypes.set(node.id, node.type)
   }
@@ -1308,6 +1311,7 @@ function nodeAssetReferenceCandidates(node, { includeDirectorCaptures = true } =
   }
 
   add(data.assetId ?? nested.assetId ?? params.assetId, true)
+  add(params.customNode?.fallbackSnapshot?.outputAssetId, false)
   if (node.type === 'director' && includeDirectorCaptures) {
     const addLocalAssetUrl = (value) => {
       if (typeof value !== 'string') return
@@ -1903,6 +1907,8 @@ function preserveNodeGenerationState(nodes, previousNodes) {
     if (!previous) return node
 
     const payload = nodePayloadFromFlowNode(node)
+    // A complete extension snapshot is authoritative, including a versioned undo to no output.
+    if (payload.params.customNode) return node
     const previousPayload = nodePayloadFromFlowNode(previous)
     const nextParams = { ...payload.params }
     for (const key of preservedMediaParamKeys) {
@@ -2033,7 +2039,7 @@ function normalizeCanvasImportDocument(document) {
         if (removeLocalAssetUrl(params[key])) delete params[key]
       }
     }
-    if (['image', 'audio', 'video', 'text', 'director'].includes(rawNode.type)
+    if (['image', 'audio', 'video', 'text', 'director', 'compose'].includes(rawNode.type)
       && originalAssetId !== undefined && originalAssetId !== null && originalAssetId !== '') {
       // CanvasService.importCanvas copies params verbatim. Local assets are scoped
       // to their project, so an ID from a foreign project cannot be made valid
@@ -5533,6 +5539,12 @@ function createLocalProjectStore() {
           operation,
         ))
       }
+      if (current.provider_type === 'local' && current.provider_id.startsWith('extension:')) {
+        for (const output of outputs) {
+          const mime = await detectAssetMimeType(output.filePath)
+          if (!mime.startsWith(current.modality + '/')) throw new Error('INVALID_EXTENSION_OUTPUT')
+        }
+      }
       if (current.status === 'succeeded') {
         const saved = active.database.prepare(`SELECT output_index, output_path, output_sha256, output_size_bytes
           FROM task_outputs WHERE task_id = ? ORDER BY output_index`).all(taskId)
@@ -7359,6 +7371,7 @@ function createLocalProjectStore() {
           }
         }
 
+        if (request.params.customNode !== undefined) normalizeCustomNode(request.params.customNode, request.type)
         const definition = request.params.nodeDefinition
         if (definition !== undefined) {
           validateNodeInstance(definition, request.type)
@@ -7824,9 +7837,24 @@ function createLocalProjectStore() {
         }
 
         const sourcePort = input.sourcePort ?? 'output'
-        const targetPort = input.targetPort ?? 'input'
+        let targetPort = input.targetPort ?? 'input'
         if (typeof sourcePort !== 'string' || typeof targetPort !== 'string') {
           throw new Error('连线端口无效。')
+        }
+        const outputs = nodePayloadFromFlowNode(sourceNode).params.customNode?.ports.outputs
+        if (outputs?.length && !outputs.some(port => port.type === sourceNode.type && (sourcePort === 'output' || port.id === sourcePort))) {
+          throw new Error('INCOMPATIBLE_CUSTOM_PORT')
+        }
+        const custom = nodePayloadFromFlowNode(targetNode).params.customNode
+        if (custom) {
+          const used = new Set()
+          for (const edge of active.canvas.edges) {
+            if (edge.target !== targetNodeId || edge.data?.valid === false) continue
+            const source = active.canvas.nodes.find(item => item.id === edge.source)
+            const port = inputPort(custom.ports.inputs, source.type, edge.targetHandle ?? edge.data?.edge?.targetPort, used)
+            if (port) used.add(port.id)
+          }
+          targetPort = inputPort(custom.ports.inputs, sourceNode.type, targetPort, used)?.id ?? targetPort
         }
         const dependencyType = input.dependencyType ?? 'reference'
         if (!new Set(['reference', 'input', 'control']).has(dependencyType)) {

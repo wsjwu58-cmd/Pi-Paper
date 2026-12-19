@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { MarketplacePackage } from '@/desktop/desktop-bridge'
+import type { DesktopExtensionList, MarketplacePackage } from '@/desktop/desktop-bridge'
 import { CanvasPlugins } from './CanvasPlugins'
 
 const packages: MarketplacePackage[] = [{
@@ -22,18 +22,30 @@ const packages: MarketplacePackage[] = [{
   ],
 }]
 
-function render(presetNodeType?: string, items = packages, serviceAvailable = true) {
+function render(presetNodeType?: string, items = packages, serviceAvailable = true, contributions?: DesktopExtensionList['contributions']) {
   vi.stubGlobal('window', { vibepaperDesktop: serviceAvailable ? { marketplace: { list: vi.fn() } } : {} })
   const client = new QueryClient()
   client.setQueryData(['desktop-marketplace', 'project'], items)
   return renderToStaticMarkup(<QueryClientProvider client={client}>
-    <CanvasPlugins projectId="project" open busy={false} presetNodeType={presetNodeType} onClose={() => {}} onUse={async () => {}} onSaveSelection={async () => true} />
+    <CanvasPlugins contributions={contributions} onExecuteCommand={async () => {}} projectId="project" open busy={false} presetNodeType={presetNodeType} onClose={() => {}} onUse={async () => {}} onSaveSelection={async () => true} />
   </QueryClientProvider>)
 }
 
 afterEach(() => vi.unstubAllGlobals())
 
 describe('canvas plugin component picker', () => {
+  it('shows code commands and exporters beside packages and requires selection', () => {
+    const html = render(undefined, packages, true, {
+      canvasCommands: [{ extensionId: 'demo', id: 'pick', title: 'Selection command', scope: 'selection' }],
+      exporters: [{ extensionId: 'demo', id: 'out', title: 'Custom export', formats: ['png'] }],
+      nodeTypes: [], tools: [], mediaProviders: [], hooks: [], mediaProcessors: [],
+    })
+    expect(html).toContain('Selection command')
+    expect(html).toContain('请先选择要操作的节点。')
+    expect(html).toContain('Custom export')
+    expect(html).toContain('Template')
+  })
+
   it('shows only enabled supported components without rendering asset or skill contents', () => {
     const html = render()
     expect(html).toContain('Template')

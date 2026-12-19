@@ -48,13 +48,17 @@ function createExtensionHostManager({
       throw new HostDenial('Host method unavailable')
     }
     const { signal, extensionId } = request
-    const context = { method, args, extensionId, projectDir: host.projectDir, signal }
+    const context = { method, args, extensionId, projectDir: host.projectDir, selectedNodeIds: request.selectedNodeIds, signal }
     // These are Main-owned adapters: canvas mutations go through the transaction
     // service, paid submissions through ApprovalService and the TaskStore ledger.
     if (service === 'media' && method === 'submitHostGeneration') {
       if (await approveHostGeneration?.(context) !== true) throw new HostDenial('Host generation approval required')
-      const [item] = await trustStore.evaluate([host.trusted.get(extensionId)])
-      if (item.status !== 'trusted') throw new HostDenial('Extension trust expired')
+      const item = host.trusted.get(extensionId)
+      const found = await inspectExtension(item.canonicalPath, item.scope)
+      const [record] = await trustStore.evaluate([item])
+      if (record.status !== 'trusted' || found?.item.digest !== item.digest || found.item.canonicalPath !== item.canonicalPath) {
+        throw new HostDenial('Extension trust expired')
+      }
     }
     signal.throwIfAborted()
     return callbacks[service](context)
@@ -101,7 +105,7 @@ function createExtensionHostManager({
     return host
   }
 
-  function request(host, method, payload, { signal, timeoutMs: limit = timeoutMs } = {}) {
+  function request(host, method, payload, { signal, selectedNodeIds = [], timeoutMs: limit = timeoutMs } = {}) {
     return new Promise((resolve, reject) => {
       signal?.throwIfAborted()
       if (!host?.child.connected) throw new Error('Extension host unavailable')
@@ -125,7 +129,7 @@ function createExtensionHostManager({
       }
       const timer = setTimeout(() => host.fail(new Error('Extension host timed out: ' + method)), limit)
       signal?.addEventListener('abort', cancel, { once: true })
-      host.pending.set(id, { finish, extensionId: payload.extensionId, signal: controller.signal })
+      host.pending.set(id, { finish, selectedNodeIds, extensionId: payload.extensionId, signal: controller.signal })
       try {
         host.child.send({ type: 'request', id, method, payload }, error => {
           if (error) finish(error)
@@ -173,6 +177,8 @@ function createExtensionHostManager({
       if (!current) await load(projectDirectory)
       const instance = current
       if (method !== 'ping') {
+        if (options.snapshot && options.snapshot !== lastSnapshot) throw new Error('Extension reloaded')
+        if (options.directory !== undefined && instance.projectDir !== options.directory) throw new Error('PROJECT_CHANGED')
         const item = instance.trusted.get(payload.extensionId)
         if (!item) throw new Error('Unknown extension contribution')
         // A stale descriptor cannot keep invoking a revoked or edited extension

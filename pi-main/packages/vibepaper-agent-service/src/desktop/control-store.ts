@@ -1302,11 +1302,13 @@ export class DesktopAgentControlStore implements RunRepository, ApprovalReposito
 	private saveApproval(record: ApprovalRecord): void {
 		const action = record.action;
 		const approvalToken = action.approvalToken;
-		const externalMcpApproval = action.sessionId.startsWith("mcp:");
+		const externalApproval =
+			action.sessionId.startsWith("mcp:") ||
+			(action.sessionId.startsWith("extension:") && action.toolName === "extension_host_generation");
 		if (
 			!approvalToken ||
 			action.status !== "awaiting_approval" ||
-			(!action.runId && !externalMcpApproval) ||
+			(!action.runId && !externalApproval) ||
 			!Number.isSafeInteger(action.canvasVersion) ||
 			!Number.isSafeInteger(action.binding.expiresAt) ||
 			!/^[a-f0-9]{64}$/u.test(action.actionHash)

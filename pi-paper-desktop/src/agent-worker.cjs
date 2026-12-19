@@ -1772,6 +1772,26 @@ async function resolveMcpProposal(payload, current) {
 
 async function dispatch(method, payload) {
   switch (method) {
+    case 'extension:plan-generation':
+    case 'extension:resolve-generation': {
+      const current = await requireProject(payload.projectId)
+      const approvals = new ApprovalService(current.control, current.control.getOrCreateApprovalSecret(), 300)
+      if (method === 'extension:plan-generation') {
+        const { actionId, approvalToken } = await approvals.planActionAsync({
+          userId: current.projectId, sessionId: 'extension:' + payload.extensionId,
+          canvasId: payload.canvasId, canvasVersion: payload.canvasVersion,
+          toolName: 'extension_host_generation', params: { digest: payload.digest },
+          estimatedCost: 0, requiresApproval: true,
+        })
+        return { actionId, approvalToken }
+      }
+      if (!payload.accepted) {
+        await approvals.rejectApproval(payload.actionId, payload.approvalToken)
+        return false
+      }
+      const action = await approvals.consumeApproval(payload.actionId, payload.approvalToken, payload.canvasVersion)
+      return action.toolName === 'extension_host_generation' && action.params.digest === payload.digest
+    }
     case 'mcp:tools:list': {
       const current = await requireProject(payload?.projectId)
       const scope = requireMcpScope(payload, current, ['canvasVersion', 'permission', 'providerGrants'])
@@ -2078,7 +2098,9 @@ parentPort.on('message', async (event) => {
       })
     }
   }
-  if (request.method === 'agent:cancel-run' || request.method === 'agent:plan:cancel' || request.method === 'agent:set-session-mode' || request.method === 'agent:authorize-marketplace') {
+  // An Agent turn can be waiting for an extension that needs a decision.
+  if (request.method === 'extension:plan-generation' || request.method === 'extension:resolve-generation'
+      || request.method === 'agent:cancel-run' || request.method === 'agent:plan:cancel' || request.method === 'agent:set-session-mode' || request.method === 'agent:authorize-marketplace') {
     void executeRequest()
     return
   }

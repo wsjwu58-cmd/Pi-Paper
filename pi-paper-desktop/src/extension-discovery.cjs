@@ -94,7 +94,7 @@ async function inspectExtension(filename, scope) {
   const item = {
     extensionId: scope + ':' + basename,
     scope, canonicalPath, entries, digest: hash.digest('hex'),
-    sourcePreview: single ? files.get(basename).toString('utf8', 0, 4096) : [...files.keys()].join('\n').slice(0, 4096),
+    sourcePreview: single ? files.get(basename).toString('utf8', 0, 4096) : names.map(name => '// ' + name + '\n' + files.get(name).toString('utf8', 0, 4096)).join('\n').slice(0, 8192),
   }
   return { item, sources: names.map(name => files.get(name)) }
 }
