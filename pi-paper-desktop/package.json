@@ -15,6 +15,7 @@
     "verify:packaged": "node scripts/verify-packaged.cjs",
     "build:agent": "node scripts/build-agent-worker.cjs",
     "smoke:agent": "node scripts/smoke-agent-worker.cjs",
+    "smoke:extensions": "node scripts/smoke-pi-extensions.cjs",
     "test:agent-runtime": "npm run build:agent && npm run smoke:agent",
     "predev": "npm run build:agent",
     "dev": "node scripts/dev.cjs",

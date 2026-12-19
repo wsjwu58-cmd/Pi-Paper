@@ -307,7 +307,7 @@ export function createMarketplaceTools(context: MarketplaceToolContext): AgentTo
 			marketplaceTool(
 				context,
 				"creator_extension_write",
-				"写入项目扩展的完整 .ts、.js 或包内 package.json，最多 512 KiB。返回差异，不自动信任或加载。",
+				"写入项目扩展的完整 .ts、.js 或包内 package.json、README.md、skills/<名称>/SKILL.md，最多 512 KiB。返回差异，不自动信任或加载。",
 				Type.Object(
 					{ relativePath: extensionPath, content: Type.String({ maxLength: 512 * 1024 }) },
 					{ additionalProperties: false },

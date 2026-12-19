@@ -1,0 +1,9 @@
+{
+  "name": "vibepaper-digital-human-extension",
+  "version": "1.0.0",
+  "keywords": ["pi-package", "vibepaper-extension"],
+  "pi": {
+    "extensions": ["./extensions/index.ts"],
+    "skills": ["./skills/digital-human/SKILL.md"]
+  }
+}

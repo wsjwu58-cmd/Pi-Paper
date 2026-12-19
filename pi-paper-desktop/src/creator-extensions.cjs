@@ -12,9 +12,11 @@ function segments(relativePath) {
   if (typeof relativePath !== 'string' || relativePath.length > 256) invalidPath()
   const parts = relativePath.split('/')
   const leaf = parts.at(-1)
+  const packageDoc = (parts.length === 2 && leaf === 'README.md')
+    || (parts.length === 4 && parts[1] === 'skills' && leaf === 'SKILL.md')
   if (parts.length > 24 || parts.some(part => /^(?:node_modules|con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part))
     || parts.slice(0, -1).some(part => !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(part))
-    || !(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}\.(?:ts|js)$/.test(leaf) || (parts.length > 1 && leaf === 'package.json'))) invalidPath()
+    || !(packageDoc || /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}\.(?:ts|js)$/.test(leaf) || (parts.length > 1 && leaf === 'package.json'))) invalidPath()
   return parts
 }
 
