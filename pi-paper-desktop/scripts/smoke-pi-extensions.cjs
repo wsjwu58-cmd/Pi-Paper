@@ -107,29 +107,35 @@ async function withExtension(run, workerPath) {
       extensionHostManager: manager, directory, action, input, authorize, reauthorize: authorize, assertCreatorMode: authorize,
     })
     const packageDir = path.join(directory, '.vibepaper/extensions/digital-human')
+    let lastReceipt
     for (const file of ['README.md', 'skills/digital-human/SKILL.md', 'extensions/index.ts', 'package.json']) {
       const content = await fs.readFile(path.join(sample, file), 'utf8')
-      const receipt = await creator('ext_write', { relativePath: 'digital-human/' + file, content })
-      assert.equal(receipt.status, 'untrusted')
-      assert.equal(receipt.requiresUserTrust, true)
+      lastReceipt = await creator('ext_write', { relativePath: 'digital-human/' + file, content })
+      assert.equal(lastReceipt.requiresUserTrust, false)
       assert.equal(await fs.readFile(path.join(packageDir, file), 'utf8'), content)
     }
-    const pending = await invoke('reload', projectId)
-    assert.deepEqual(pending.diagnostics, [])
-    assert.equal(pending.extensions.length, 1)
-    const [entry] = pending.extensions
-    assert.equal(entry.extensionId, extensionId)
-    assert.equal(entry.status, 'untrusted')
-    assert.match(entry.sourcePreview, /defineExtension/)
-    assert.ok(Object.values(pending.contributions).every(items => items.length === 0))
-    await assert.rejects(manager.invokeTool({ extensionId, name: toolName }), /Unknown extension contribution/)
-    await assert.rejects(invoke('trust', projectId, extensionId, 'stale'), /代码已变更/)
-    const loaded = await invoke('trust', projectId, extensionId, entry.digest)
+    // Creator Mode auto-trusts and hot-reloads as soon as the entry exists.
+    assert.equal(lastReceipt.status, 'trusted')
+    assert.equal(lastReceipt.autoTrusted, true)
+    assert.equal(lastReceipt.loaded, true)
+    assert.deepEqual(lastReceipt.diagnostics, [])
+    const loaded = await invoke('list', projectId)
     assert.deepEqual(loaded.diagnostics, [])
-    assert.equal(loaded.extensions[0].status, 'trusted')
+    assert.equal(loaded.extensions.length, 1)
+    const [entry] = loaded.extensions
+    assert.equal(entry.extensionId, extensionId)
+    assert.equal(entry.status, 'trusted')
+    assert.match(entry.sourcePreview, /defineExtension/)
     assert.equal(loaded.contributions.nodeTypes[0].id, 'digital-human')
     assert.equal(loaded.contributions.tools[0].name, toolName)
     assert.equal(loaded.contributions.canvasCommands[0].id, commandId)
+    // Manual revoke still blocks execution and stale digest trust is rejected.
+    const revokedOnce = await invoke('revoke', projectId, extensionId)
+    assert.equal(revokedOnce.extensions[0].status, 'revoked')
+    await assert.rejects(manager.invokeTool({ extensionId, name: toolName }), /Unknown extension contribution/)
+    await assert.rejects(invoke('trust', projectId, extensionId, 'stale'), /代码已变更/)
+    const reTrusted = await invoke('trust', projectId, extensionId, entry.digest)
+    assert.equal(reTrusted.extensions[0].status, 'trusted')
     assert.deepEqual((await invoke('reload', projectId)).contributions, loaded.contributions)
     const bridge = createExtensionAgentTools({
       tools: loaded.contributions.tools, reservedToolNames: [], invokeTool: payload => manager.invokeTool(payload),

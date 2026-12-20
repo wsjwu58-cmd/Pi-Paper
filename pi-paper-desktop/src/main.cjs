@@ -491,7 +491,7 @@ async function createAgentWorker() {
     if (extensionRpc || method === 'agent:core:marketplace') {
       const actions = extensionRpc ? ['get_snapshot', 'invoke_tool', 'invoke_hook']
         : ['inspect', 'result', 'validate', 'save', 'install', 'enable', 'apply', 'command_inspect', 'command_preview',
-          'command_apply', 'command_undo', 'preset_preview', 'preset_undo', 'model_inspect', 'ext_list', 'ext_read', 'ext_write', 'ext_reload']
+          'command_apply', 'command_undo', 'preset_preview', 'preset_undo', 'model_inspect', 'ext_list', 'ext_sdk', 'ext_read', 'ext_write', 'ext_reload']
       if (!input || typeof input !== 'object' || Array.isArray(input)
         || Object.keys(input).some((key) => !['projectId', 'canvasId', 'sessionId', 'runId', 'modeVersion', 'action', 'input', 'operationKey'].includes(key))
         || typeof input.projectId !== 'string' || typeof input.canvasId !== 'string'

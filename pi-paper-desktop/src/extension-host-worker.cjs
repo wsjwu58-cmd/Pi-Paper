@@ -47,16 +47,57 @@ function registry(extensionId) {
         throw new Error('Invalid or duplicate ' + group + ' identifier')
       }
       if (group !== 'tools' && (typeof item.title !== 'string' || !item.title.trim() ||
-          (item.description != null && typeof item.description !== 'string'))) throw new Error('Missing title: ' + id)
+          (item.description != null && typeof item.description !== 'string'))) {
+        const hint = typeof item.name === 'string' && !item.title ? ' (use "title" instead of "name")' : ''
+        throw new Error('Missing or invalid title for ' + id + hint)
+      }
       if (group === 'mediaProviders' && (extensionId.length > 150 || id.length > 200 || !Array.isArray(item.kinds) || !item.kinds.length ||
-          item.kinds.some(kind => !['image', 'video', 'audio'].includes(kind)))) throw new Error('Invalid provider: ' + id)
-      if (group === 'nodeTypes' && (!api.baseTypes.includes(item.baseType) || !item.schema ||
-          typeof item.schema !== 'object' || Array.isArray(item.schema) ||
-          [item.ports?.inputs, item.ports?.outputs].some(list => !Array.isArray(list) ||
-            list.some(port => typeof port?.id !== 'string' || !port.id.trim() || !api.baseTypes.includes(port.type)
-              || (port.title != null && typeof port.title !== 'string')) ||
-            new Set(list.map(port => port.id)).size !== list.length))) {
-        throw new Error('Invalid node type: ' + id)
+          item.kinds.some(kind => !['image', 'video', 'audio'].includes(kind)))) {
+        throw new Error('Invalid media provider "' + id + '": kinds must be a non-empty array of "image" | "video" | "audio"')
+      }
+      if (group === 'nodeTypes') {
+        if (!api.baseTypes.includes(item.baseType)) {
+          throw new Error('Invalid node type "' + id + '": baseType must be one of ' + api.baseTypes.join(' | ') + ' (got ' + JSON.stringify(item.baseType) + ')')
+        }
+        if (!item.schema || typeof item.schema !== 'object' || Array.isArray(item.schema)) {
+          throw new Error('Invalid node type "' + id + '": schema must be a TypeBox Type.Object(...) or JSON Schema object')
+        }
+        if (typeof item.category !== 'string' || !item.category.trim()) item.category = '扩展'
+        if (typeof item.description !== 'string') item.description = item.title
+        if (!item.ports || typeof item.ports !== 'object' || Array.isArray(item.ports)) {
+          throw new Error('Invalid node type "' + id + '": ports must be { inputs: PortDef[], outputs: PortDef[] }')
+        }
+        if (item.ports.outputs === undefined) item.ports.outputs = [{ id: item.baseType, type: item.baseType }]
+        for (const side of ['inputs', 'outputs']) {
+          const list = item.ports[side]
+          if (!Array.isArray(list)) {
+            throw new Error('Invalid node type "' + id + '": ports.' + side + ' must be an array of { id, type, title?, required?, multiple? }')
+          }
+          const seen = new Set()
+          for (let index = 0; index < list.length; index++) {
+            const port = list[index]
+            if (!port || typeof port !== 'object' || typeof port.id !== 'string' || !port.id.trim()) {
+              throw new Error('Invalid node type "' + id + '": ports.' + side + '[' + index + '].id must be a non-empty string')
+            }
+            if (!api.baseTypes.includes(port.type)) {
+              const acceptsHint = port.accepts !== undefined ? ' (use single "type" string instead of "accepts")' : ''
+              throw new Error('Invalid node type "' + id + '": ports.' + side + '[' + index + '] ("' + port.id + '").type must be one of ' + api.baseTypes.join(' | ') + acceptsHint)
+            }
+            if (port.title != null && typeof port.title !== 'string') {
+              throw new Error('Invalid node type "' + id + '": ports.' + side + '[' + index + '] ("' + port.id + '").title must be a string')
+            }
+            if (port.required != null && typeof port.required !== 'boolean') {
+              throw new Error('Invalid node type "' + id + '": ports.' + side + '[' + index + '] ("' + port.id + '").required must be a boolean')
+            }
+            if (port.multiple != null && typeof port.multiple !== 'boolean') {
+              throw new Error('Invalid node type "' + id + '": ports.' + side + '[' + index + '] ("' + port.id + '").multiple must be a boolean')
+            }
+            if (seen.has(port.id)) {
+              throw new Error('Invalid node type "' + id + '": duplicate port id "' + port.id + '" in ports.' + side)
+            }
+            seen.add(port.id)
+          }
+        }
       }
       if (operation) {
         if (typeof execute !== 'function') throw new Error('Missing execute for ' + id)

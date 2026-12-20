@@ -42,6 +42,7 @@ export const AGENT_TOOL_MANIFEST: readonly ToolManifestEntry[] = [
 	),
 	entry("request_render_audit", ["vertical-short-drama", "audit-readonly"], "read"),
 	entry("extension_list", readTools, "read"),
+	entry("creator_extension_sdk", ["canvas-general", "vertical-short-drama"], "read"),
 	entry("creator_extension_read", ["canvas-general", "vertical-short-drama"], "read"),
 	entry("creator_extension_write", ["canvas-general", "vertical-short-drama"], "canvas_write"),
 	entry("creator_extension_reload", ["canvas-general", "vertical-short-drama"], "canvas_write"),

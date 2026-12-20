@@ -162,9 +162,9 @@ async function authorizeMarketplaceRun(payload) {
     await authorizeRoleTool(current, sessionId, 'extension_list', run.profile, null)
     return { authorized: true, mode: run.mode }
   }
-  if (['validate', 'save', 'install', 'enable', 'ext_read', 'ext_write', 'ext_reload'].includes(action)
+  if (['validate', 'save', 'install', 'enable', 'ext_sdk', 'ext_read', 'ext_write', 'ext_reload'].includes(action)
     && run.mode !== 'creator') throw new Error('PERMISSION_DENIED')
-  const tools = { ext_list: 'extension_list', ext_read: 'creator_extension_read',
+  const tools = { ext_list: 'extension_list', ext_sdk: 'creator_extension_sdk', ext_read: 'creator_extension_read',
     ext_write: 'creator_extension_write', ext_reload: 'creator_extension_reload',
     inspect: 'marketplace_inspect', result: 'marketplace_result', apply: 'marketplace_apply', validate: 'creator_validate',
     save: 'creator_save', install: 'creator_install', enable: 'creator_enable', command_inspect: 'marketplace_commands',

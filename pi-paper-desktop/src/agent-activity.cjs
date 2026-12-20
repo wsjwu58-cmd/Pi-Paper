@@ -37,8 +37,9 @@ function summarizeToolOperation(toolName, argsValue, resultValue) {
     case 'submit_generation': return '准备生成任务'
     case 'submit_generation_batch': return `准备批量生成${count('generations', 'tasks') === undefined ? '' : `（${count('generations', 'tasks')} 项）`}`
     case 'extension_list': return '查询代码扩展'
+    case 'creator_extension_sdk': return '查询代码扩展 SDK 规范'
     case 'creator_extension_read': return '读取项目扩展源码'
-    case 'creator_extension_write': return '保存项目扩展源码'
+    case 'creator_extension_write': return '保存并应用项目代码扩展'
     case 'creator_extension_reload': return '重载已信任的扩展'
     case 'marketplace_inspect': return '查询项目插件'
     case 'marketplace_result': return '核对插件操作结果'

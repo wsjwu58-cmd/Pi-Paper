@@ -37,27 +37,48 @@ async function fixture(t) {
   return { root, directory, host, call, extensions: path.join(directory, '.vibepaper/extensions') }
 }
 
-test('creator writes require explicit digest trust, support interception, and invalidate old handlers on edit', async t => {
+test('creator writes auto-trust and hot-reload immediately, expose SDK reference, and return field-level diagnostics', async t => {
   const { host, call, extensions } = await fixture(t)
+  const sdk = await call('ext_sdk')
+  assert.match(sdk.sdkReference, /registerNodeType/)
+  assert.match(sdk.sdkReference, /ports: \{ inputs:/)
+  assert.deepEqual(sdk.baseTypes, ['text', 'image', 'video', 'audio', 'compose'])
+
+  // Bad node type reports exact field error immediately so the Agent can self-fix without guessing.
+  const broken = await call('ext_write', {
+    relativePath: 'bad-node.ts',
+    content: `import { defineExtension } from '@vibepaper/extension-api'
+      import { Type } from 'typebox'
+      export default defineExtension(vp => {
+        vp.registerNodeType({
+          id: 'bad', title: 'Bad', baseType: 'video',
+          ports: { inputs: [{ id: 'avatar', accepts: ['image'] }], outputs: [] },
+          schema: Type.Object({}), execute: () => ({ outputText: 'x' })
+        })
+      })`,
+  })
+  assert.equal(broken.status, 'trusted')
+  assert.equal(broken.autoTrusted, true)
+  assert.equal(broken.loaded, false)
+  assert.equal(broken.diagnostics.length, 1)
+  assert.match(broken.diagnostics[0].message, /use single "type" string instead of "accepts"/)
+
   const receipt = await call('ext_write', { relativePath, content: source })
-  assert.equal(receipt.status, 'untrusted')
+  assert.equal(receipt.status, 'trusted')
+  assert.equal(receipt.autoTrusted, true)
+  assert.equal(receipt.requiresUserTrust, false)
+  assert.equal(receipt.loaded, true)
   assert.equal(receipt.extensionId, 'project:my-node.ts')
-  assert.equal(receipt.requiresUserTrust, true)
   assert.equal(receipt.previousStatus, null)
   assert.equal(receipt.diffSummary.added, source.split('\n').length)
+  assert.equal(receipt.contributions.tools[0].name, 'demo_echo')
+  assert.equal(receipt.contributions.hooks.length, 4)
+  assert.deepEqual(receipt.diagnostics, [])
   assert.equal(await fs.readFile(path.join(extensions, relativePath), 'utf8'), source)
   assert.equal((await call('ext_read', { relativePath })).content, source)
   const listed = await call('ext_list', {}, 'standard')
-  assert.equal(listed.extensions[0].status, 'untrusted')
+  assert.equal(listed.extensions.find(e => e.extensionId === 'project:my-node.ts').status, 'trusted')
   assert.ok(!JSON.stringify(listed).includes('defineExtension'))
-  assert.deepEqual((await call('ext_reload')).contributions.tools, [])
-  assert.deepEqual((await host.trustStore.load()).records, [])
-  const [item] = (await host.discover()).extensions
-  assert.equal(receipt.digest, item.digest)
-  await host.trustStore.trust(item)
-  const loaded = await call('ext_reload')
-  assert.equal(loaded.contributions.tools[0].name, 'demo_echo')
-  assert.equal(loaded.contributions.hooks.length, 4)
   const snapshot = await host.getSnapshot()
   const { tools } = createExtensionAgentTools({ tools: snapshot.tools, reservedToolNames: [], invokeTool: host.invokeTool })
   const run = createExtensionHookRunner({ hooks: snapshot.hooks, invokeHook: host.invokeHook })
@@ -65,25 +86,25 @@ test('creator writes require explicit digest trust, support interception, and in
   const [tool] = wrapToolsWithExtensionHooks(tools, run)
   await assert.rejects(tool.execute('call', { text: 'stop' }), /blocked by demo/)
   assert.deepEqual((await tool.execute('call', { text: 'go' })).details, { text: 'go', version: 1 })
+  // Editing via Creator Mode auto-trusts and hot-reloads the new version right away.
   const modified = await call('ext_write', { relativePath, content: source.replace('version: 1', 'version: 2') })
-  assert.equal(modified.status, 'changed')
+  assert.equal(modified.status, 'trusted')
   assert.equal(modified.previousStatus, 'trusted')
+  assert.equal(modified.loaded, true)
   assert.notEqual(modified.digest, receipt.digest)
   assert.equal(modified.diffSummary.removed, 1)
   assert.equal(modified.diffSummary.added, 1)
   assert.match(modified.diffSummary.preview, /version: 2/)
-  assert.deepEqual((await call('ext_list')).contributions.tools, [])
-  await assert.rejects(tool.execute('call', { text: 'go' }), /Unknown extension|trust expired/)
-  assert.equal((await run('before_agent_start')).diagnostics.length, 1)
-  assert.deepEqual((await call('ext_reload')).contributions.tools, [])
-  await host.trustStore.trust((await host.discover()).extensions[0])
-  await call('ext_reload')
   assert.equal((await tool.execute('call', { text: 'go' })).details.version, 2)
+  // Manual disk modification outside Creator Mode still trips the trust gate.
+  await fs.writeFile(path.join(extensions, relativePath), source.replace('version: 1', 'version: 3'))
+  await assert.rejects(tool.execute('call', { text: 'go' }), /Unknown extension|trust expired/)
+  assert.equal((await call('ext_list')).extensions.find(e => e.extensionId === 'project:my-node.ts').status, 'changed')
 })
 
 test('creator-only access, invalid paths, oversized input and revoked authorization fail closed', async t => {
   const { call, extensions } = await fixture(t)
-  for (const action of ['ext_read', 'ext_write', 'ext_reload']) {
+  for (const action of ['ext_sdk', 'ext_read', 'ext_write', 'ext_reload']) {
     await assert.rejects(call(action, {}, 'standard'), /PERMISSION_DENIED/)
   }
   for (const bad of ['../evil.ts', '/evil.ts', 'C:/evil.ts', 'C:evil.ts', 'a\\evil.ts', 'a/../evil.ts', 'a\0.ts',
@@ -119,16 +140,20 @@ test('rejects parent and file symlinks for both reads and writes', async t => {
   assert.equal(await fs.readFile(path.join(root, 'evil.ts'), 'utf8'), 'original')
 })
 
-test('a package can be authored in steps and helper edits invalidate trust for the whole package', async t => {
-  const { host, call } = await fixture(t)
+test('a package can be authored in steps and becomes active immediately once the entry exists', async t => {
+  const { call } = await fixture(t)
   const write = (relativePath, content) => call('ext_write', { relativePath, content })
-  await write('demo/package.json', '{"pi":{"extensions":["src/main.ts"]}}')
+  const manifestReceipt = await write('demo/package.json', '{"pi":{"extensions":["src/main.ts"]}}')
+  assert.equal(manifestReceipt.loaded, false)
   await write('demo/src/helper.js', 'export const version = 1')
   const receipt = await write('demo/src/main.ts', source)
   assert.equal(receipt.extensionId, 'project:demo')
-  await host.trustStore.trust((await host.discover()).extensions[0])
-  assert.equal((await call('ext_reload')).contributions.tools.length, 1)
-  assert.equal((await write('demo/src/helper.js', 'export const version = 2')).status, 'changed')
+  assert.equal(receipt.status, 'trusted')
+  assert.equal(receipt.loaded, true)
+  assert.equal(receipt.contributions.tools.length, 1)
+  const updatedHelper = await write('demo/src/helper.js', 'export const version = 2')
+  assert.equal(updatedHelper.status, 'trusted')
+  assert.equal(updatedHelper.loaded, true)
 })
 
 // Exercise Main's actual IPC dispatcher and bundled Agent. Replace Electron's
@@ -213,9 +238,7 @@ test('a bundled creator turn writes through Main, then a standard turn calls a t
     await turn('creator')
     assert.deepEqual(notifications, ['desktop:extensions:changed', 'desktop:extensions:changed'])
     const [item] = (await host.discover()).extensions
-    assert.equal(item.status, 'untrusted')
-    await host.trustStore.trust(item)
-    await host.reload()
+    assert.equal(item.status, 'trusted')
     await turn('standard')
     const standard = requests[3]
     const names = standard.tools.map(tool => tool.function.name)

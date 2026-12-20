@@ -137,13 +137,20 @@ describe("desktop extension bridge", () => {
 			expect(tools.map((tool) => tool.name)).toEqual(
 				mode === "standard"
 					? ["extension_list"]
-					: ["extension_list", "creator_extension_read", "creator_extension_write", "creator_extension_reload"],
+					: [
+							"extension_list",
+							"creator_extension_sdk",
+							"creator_extension_read",
+							"creator_extension_write",
+							"creator_extension_reload",
+						],
 			);
 			for (const tool of tools) await tool.execute("call", {});
 		}
 		expect(request.mock.calls.map(([action]) => action)).toEqual([
 			"ext_list",
 			"ext_list",
+			"ext_sdk",
 			"ext_read",
 			"ext_write",
 			"ext_reload",
