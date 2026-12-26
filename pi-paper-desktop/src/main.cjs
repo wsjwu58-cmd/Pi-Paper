@@ -138,15 +138,58 @@ const rendererRoot = app.isPackaged ? path.join(desktopRoot, 'renderer') : path.
 const rendererIndex = path.join(rendererRoot, 'index.html')
 const developmentUrl = process.env.VITE_DEV_SERVER_URL
 
-async function discoverDesktopModelBindings(query) {
+function supportsInlineAudio(model) {
+  if (!model?.inputModes?.includes('audio')) return false
+  if (model.route === 'extension-cloud') return true
+  if (model.providerId === 'elevenlabs' && model.operation === 'voice-change') return true
+  const { SEEDANCE_20_MODELS } = require(path.join(desktopRoot, 'dist', 'pi-official-media.cjs'))
+  return SEEDANCE_20_MODELS[model.apiModelId]?.providerId === model.providerId
+}
+
+async function discoverDesktopModelBindings(query, includeCapabilities = false) {
   const registry = await providerSettings.snapshot()
   const models = await getUnifiedAgentModelDirectory(registry)
   const { contributions } = await extensionList(extensionHostManager, activeProjectDirectory)
-  return discoverModelBindings({ models, providers: registry.providers, extensionProviders: contributions.mediaProviders }, query)
+  const result = discoverModelBindings({ models, providers: registry.providers, extensionProviders: contributions.mediaProviders }, query)
+  if (includeCapabilities) {
+    for (const binding of result.bindings) {
+      const model = models.find(m => m.id === binding.id && m.providerId === binding.providerId)
+      binding.supportsGenerateAudio = model?.constraints?.supportsGenerateAudio === true
+      binding.supportsInlineAudio = supportsInlineAudio(model)
+      binding.ratios = model?.constraints?.acceptedAspectRatios ?? []
+      binding.fields = model?.constraints?.cloudFields ?? []
+    }
+  }
+  return result
 }
 
 function getOfficialCatalog() {
-  return require(path.join(desktopRoot, 'dist', 'pi-official-media.cjs')).getOfficialProviderCatalog()
+  const api = require(path.join(desktopRoot, 'dist', 'pi-official-media.cjs'))
+  const catalog = api.getOfficialProviderCatalog()
+  const snapshot = extensionHostManager?.peekSnapshot(activeProjectDirectory)
+  if (agentProjectId && snapshot) {
+    for (const spec of snapshot.cloudProviders ?? []) {
+      if (!snapshot.extensions.some(item => item.status === 'trusted' && item.extensionId === spec.extensionId)) continue
+      const { provider, model } = api.cloudBinding(spec, agentProjectId, spec.extensionId)
+      catalog.providers.push(provider)
+      catalog.models.push(model)
+    }
+  }
+  return catalog
+}
+
+async function activeCloudService(projectId, providerId) {
+  const dir = activeProjectDirectory
+  const snapshot = extensionHostManager.peekSnapshot(dir)
+  const { cloudBinding } = require(path.join(desktopRoot, 'dist', 'pi-official-media.cjs'))
+  const spec = snapshot?.cloudProviders?.find(item => cloudBinding(item, projectId, item.extensionId).provider.id === providerId)
+  const loaded = snapshot?.extensions.find(item => item.extensionId === spec?.extensionId)
+  if (!spec || loaded?.status !== 'trusted') throw codedError('MODEL_UNAVAILABLE')
+  const discovered = await extensionHostManager.discover(dir)
+  if (projectId !== agentProjectId || snapshot !== extensionHostManager.peekSnapshot(activeProjectDirectory) ||
+      !discovered.extensions.some(item => item.status === 'trusted' && item.extensionId === spec.extensionId &&
+        item.digest === loaded.digest && item.canonicalPath === loaded.canonicalPath)) throw codedError('MODEL_UNAVAILABLE')
+  return spec
 }
 
 async function getUnifiedAgentModelDirectory(registrySnapshot) {
@@ -191,6 +234,7 @@ async function resolveAgentOfficialConnection(modelId) {
 
 async function getAgentModelCatalog() {
   const registry = await providerSettings.snapshot()
+  const { getOfficialThinkingLevels } = require(path.join(desktopRoot, 'dist', 'pi-official-media.cjs'))
   const providerNames = Object.fromEntries(registry.providers.map((provider) => [provider.id, provider.name]))
   const agnesConfigured = Boolean((await providerSettings.credentials(AGNES_PROVIDER_ID)).apiKey)
   providerNames[AGNES_PROVIDER_ID] = providerNames[AGNES_PROVIDER_ID] || 'Agnes'
@@ -212,7 +256,8 @@ async function getAgentModelCatalog() {
   const selectable = registry.models
     .filter((model) => model.modelType === 'text' && model.implemented === true
       && model.toolCalling === true && model.enabled === true)
-    .map((model) => ({ ...model, providerType: 'cloud' }))
+    .map((model) => ({ ...model, providerType: 'cloud',
+      thinkingLevels: getOfficialThinkingLevels(model.providerId, model.apiModelId) }))
   if (legacy.enabled) selectable.unshift(legacy)
   const unique = [...new Map(selectable.map((model) => [model.id, model])).values()]
   const configuredDefault = registry.providers
@@ -519,10 +564,37 @@ async function createAgentWorker() {
         mode = authorization.mode
         authorize()
       }
+      const trackApply = (key, count) => {
+        const state = workerReference.marketplaceEffects.get(input.runId) ?? new Map()
+        if (!state.has(key) && [...state.values()].reduce((sum, value) => sum + value, 0) + count > 20) throw new Error('BATCH_LIMIT_EXCEEDED')
+        state.set(key, count); workerReference.marketplaceEffects.set(input.runId, state)
+      }
       if (input.action.startsWith('ext_')) {
         beginTaskCreation()
         try {
           const result = await executeCreatorExtensions({ ...input, directory, extensionHostManager, authorize, reauthorize,
+            place: (definition, placement, snapshot, check) => {
+              const { projectId, canvasId, operationKey } = input
+              const scope = { projectId, canvasId, expectedVersion: input.input.expectedVersion }
+              return mcpMainService.runHostCanvasMutation(scope, async version => {
+                const previous = await localCore.request('canvas:load', scope)
+                if (previous.version !== version) throw new Error('CANVAS_VERSION_CONFLICT')
+                const { node, edges, skipped, existing, moved } = require('../dist/creator-runtime.cjs')
+                  .placeExtensionNode(previous, definition, placement, operationKey)
+                trackApply(operationKey, 1)
+                await check()
+                if (extensionHostManager.peekSnapshot(directory) !== snapshot) throw new Error('EXTENSION_CHANGED')
+                const saved = await localCore.request('canvas:save', { ...scope, expectedVersion: version,
+                  idempotencyKey: operationKey, nodes: [...previous.nodes, node], edges: [...existing, ...edges] })
+                const readback = await localCore.request('canvas:load', { projectId, canvasId })
+                if (!readback.nodes.some(item => item.id === node.id) ||
+                    edges.some(edge => !readback.edges.some(item => item.id === edge.id && item.target === node.id)) ||
+                    moved.some(id => !readback.edges.some(item => item.id === id && item.source === node.id))) throw new Error('OPERATION_UNCERTAIN')
+                sendExtensionEvent('changed', { projectId, canvasId, canvasChanged: true, previous, version: saved.version })
+                return { placed: true, nodeId: node.id, canvasVersion: saved.version,
+                  copiedInputs: edges.length, movedOutputs: moved.length, skippedEdgeIds: skipped, generationTasksCreated: 0 }
+              })
+            },
             assertCreatorMode() { if (mode !== 'creator') throw new Error('PERMISSION_DENIED') } })
           if (['ext_write', 'ext_reload'].includes(input.action) && mainWindow && !mainWindow.isDestroyed()) {
             try { mainWindow.webContents.send('desktop:extensions:changed', { projectId: input.projectId }) } catch { /* already applied */ }
@@ -557,11 +629,6 @@ async function createAgentWorker() {
         }
       }
       if (!marketplaceService || !mcpMainService) throw new Error('CANVAS_NOT_READY')
-      const trackApply = (key, count) => {
-        const state = workerReference.marketplaceEffects.get(input.runId) ?? new Map()
-        if (!state.has(key) && [...state.values()].reduce((sum, value) => sum + value, 0) + count > 20) throw new Error('BATCH_LIMIT_EXCEEDED')
-        state.set(key, count); workerReference.marketplaceEffects.set(input.runId, state)
-      }
       beginTaskCreation()
       try {
         const common = { service: marketplaceService, directory, ...input, authorize, reauthorize,
@@ -994,6 +1061,7 @@ async function drainTaskQueue(projectId) {
         const binding = (await providerSettings.snapshot()).models.find((m) => m.id === task.modelId && m.providerId === task.providerId)
         if (binding) {
           model = await providerSettings.resolve(task.providerId, task.modelId, task.modality)
+          if (binding.route === 'extension-cloud') model.cloudService = await activeCloudService(projectId, task.providerId)
           taskCredential = model.apiKey || ''
           if (binding.route === 'legacy-agnes' && AGNES_MODELS[task.modality] === model.apiModelId) {
             model = { ...model, modelId: model.apiModelId, officialPi: false }
@@ -1056,7 +1124,7 @@ async function drainTaskQueue(projectId) {
           localCore,
           projectId,
           projectDirectory: taskProjectDirectory,
-          allowInlineAudio: model.officialPi === true && model.providerId === 'elevenlabs' && model.model.operation === 'voice-change',
+          allowInlineAudio: model.officialPi === true && supportsInlineAudio(model.model),
           validateProvider(value, field) {
             const hasValue = Array.isArray(value[field]) ? value[field].length > 0 : Boolean(value[field])
             if (!hasValue || task.providerId !== AGNES_PROVIDER_ID) return
@@ -1072,6 +1140,7 @@ async function drainTaskQueue(projectId) {
       if (stopping) return
       const beforeSubmit = await localCore.request('task:get', { projectId, taskId: task.taskId })
       if (beforeSubmit?.status === 'cancelled') continue
+      if (model.cloudService) model.cloudService = await activeCloudService(projectId, task.providerId)
       activeGenerationExecution = { projectId, taskId: task.taskId, worker: taskWorker }
       const result = await taskWorker.request(workerMethod ?? `generate:${task.modality}`, {
         taskId: task.taskId,
@@ -1083,6 +1152,7 @@ async function drainTaskQueue(projectId) {
         modelId: model.modelId,
         apiKey: model.apiKey,
         remoteTaskId: providerCheckpoint?.remoteTaskId,
+        ...(model.cloudService ? { cloudService: model.cloudService } : {}),
         ...(model.officialPi ? { apiModelId: model.apiModelId, credentials: model.credentials, timeoutMs: model.timeoutMs,
           operation: model.model.operation, pluginKey: model.model.pluginKey,
           inputModes: model.model.inputModes,
@@ -1729,6 +1799,7 @@ async function createGenerationTaskInStore(input, { assertAuthorized } = {}) {
   } else {
     const officialBinding = (await providerSettings.snapshot()).models.find((m) => m.id === input.modelId && m.providerId === input.providerId)
     if (officialBinding) {
+      if (officialBinding.route === 'extension-cloud') await activeCloudService(input.projectId, input.providerId)
       const resolved = await providerSettings.resolve(input.providerId, input.modelId, input.modality)
       providerId = resolved.providerId
       modelId = resolved.modelId
@@ -1881,11 +1952,12 @@ async function approveExtensionGeneration(extensionId, input, signal) {
   const worker = agentWorker
   const { projectId, canvasId, canvasVersion } = input
   if (!worker || projectId !== agentProjectId || stopping || projectTransitionCount) return null
+  const service = input.providerId.startsWith('plugin-') ? await activeCloudService(projectId, input.providerId) : null
   const digest = createHash('sha256').update(JSON.stringify(input)).digest('hex')
   const plan = await worker.request('extension:plan-generation', { projectId, extensionId, canvasId, canvasVersion, digest })
   const { response } = await dialog.showMessageBox(mainWindow, {
     type: 'warning', message: '允许扩展使用宿主模型生成内容？',
-    detail: [extensionId, input.providerId + ' / ' + input.modelId,
+    detail: [extensionId, service ? service.title + ' · ' + service.origin : input.providerId + ' / ' + input.modelId,
       input.providerType === 'cloud' ? '提示词和参考素材将发送至云端，可能产生费用。' : '使用本地模型。',
       JSON.stringify(input, null, 2)].join('\n'),
     buttons: ['取消', '确认生成'], defaultId: 0, cancelId: 0,
@@ -3437,6 +3509,13 @@ function registerAgentIpc() {
     }
     const worker = await getAgentWorker(input.projectId)
     const agentConnection = await resolveAgentSessionConnection(worker, input.projectId, input.sessionId, input.modelId)
+    if (input.thinkingLevel !== undefined) {
+      const { getOfficialThinkingLevels } = require(path.join(desktopRoot, 'dist', 'pi-official-media.cjs'))
+      const model = agentConnection.modelDefinition
+      if (!model || !getOfficialThinkingLevels(model.provider, model.id).includes(input.thinkingLevel)) {
+        throw codedError('AGENT_RUN_INPUT_INVALID')
+      }
+    }
     const active = await localCore.request('project:get-active')
     if (!active || active.projectId !== input.projectId || active.canvasId !== input.canvasId) throw codedError('AGENT_PROJECT_CHANGED')
     const canvas = await localCore.request('canvas:load', { projectId: input.projectId, canvasId: input.canvasId })
@@ -3616,7 +3695,8 @@ if (hasSingleInstanceLock) {
     })
     localCore = startLocalCore()
     const extensionRpc = createExtensionRpc({ core: localCore, activeDirectory: () => activeProjectDirectory,
-      send: sendExtensionEvent, approve: approveExtensionGeneration, submit: submitExtensionGeneration })
+      send: sendExtensionEvent, approve: approveExtensionGeneration, submit: submitExtensionGeneration,
+      listModels: query => discoverDesktopModelBindings(query, true) })
     extensionHostManager = createExtensionHostManager({ userDataDirectory, ...extensionRpc })
     registerExtensionIpc(ipcMain, { core: localCore, assertTrustedSender, extensionHostManager, userDataDirectory,
       withProject: withExtensionProject, dialog, window: () => mainWindow, send: sendExtensionEvent,

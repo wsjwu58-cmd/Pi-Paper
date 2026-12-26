@@ -10,7 +10,7 @@ const operations = ['invokeTool', 'invokeHook', 'executeNode', 'executeCommand',
 const allowedMethods = {
   canvas: ['getSnapshot', 'getSelection', 'executeCommand'],
   assets: ['list', 'get', 'importFile'],
-  media: ['submitHostGeneration', 'getTask'],
+  media: ['listModels', 'submitHostGeneration', 'getTask', 'waitForTask'],
   ui: ['notify', 'confirm', 'select', 'input', 'form'],
 }
 
@@ -48,7 +48,8 @@ function createExtensionHostManager({
       throw new HostDenial('Host method unavailable')
     }
     const { signal, extensionId } = request
-    const context = { method, args, extensionId, projectDir: host.projectDir, selectedNodeIds: request.selectedNodeIds, signal }
+    const context = { method, args, extensionId, projectDir: host.projectDir, selectedNodeIds: request.selectedNodeIds,
+      nodeId: request.nodeId, expectedVersion: request.expectedVersion, signal }
     // These are Main-owned adapters: canvas mutations go through the transaction
     // service, paid submissions through ApprovalService and the TaskStore ledger.
     if (service === 'media' && method === 'submitHostGeneration') {
@@ -93,7 +94,9 @@ function createExtensionHostManager({
           if (child.connected) child.send(reply, failIfError)
         } catch (error) {
           // Never forward raw provider or credential-store errors into plugin code.
-          const reason = error instanceof HostDenial ? error.message : 'Host request failed'
+          const reason = error instanceof HostDenial ? error.message
+            : ['TASK_WAIT_TIMEOUT', 'CANVAS_VERSION_CONFLICT', 'PROJECT_CHANGED'].includes(error?.message)
+              ? error.message : 'Host request failed'
           if (child.connected) child.send({ type: 'hostResult', id: message.id, error: reason }, failIfError)
         }
       }
@@ -129,7 +132,8 @@ function createExtensionHostManager({
       }
       const timer = setTimeout(() => host.fail(new Error('Extension host timed out: ' + method)), limit)
       signal?.addEventListener('abort', cancel, { once: true })
-      host.pending.set(id, { finish, selectedNodeIds, extensionId: payload.extensionId, signal: controller.signal })
+      host.pending.set(id, { finish, selectedNodeIds, extensionId: payload.extensionId, signal: controller.signal,
+        ...(method === 'executeNode' ? { nodeId: payload.nodeId, expectedVersion: payload.expectedVersion } : {}) })
       try {
         host.child.send({ type: 'request', id, method, payload }, error => {
           if (error) finish(error)

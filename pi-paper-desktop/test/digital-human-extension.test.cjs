@@ -17,7 +17,7 @@ test('Creator writes the Pi package, trust loads TypeScript, and invalid inputs 
       await assert.rejects(creator('ext_write', { relativePath: file, content: 'bad' }), /EXTENSION_PATH_INVALID/)
     }
     const { id, extensionId, schema } = definition
-    assert.deepEqual(schema.properties.engine.enum, ['local-musetalk', 'local-liveportrait', 'local-comfyui'])
+    assert.deepEqual(schema.properties.engine.enum, ['host-video', 'local-musetalk', 'local-liveportrait', 'local-comfyui'])
     const params = Object.fromEntries(Object.entries(schema.properties).map(([key, field]) => [key, field.default]))
     const run = (inputs, patch) => manager.executeNode({ id, extensionId, inputs, params: { ...params, ...patch } })
     const avatar = { filePath: 'unreadable', mimeType: 'image/png' }
@@ -37,7 +37,7 @@ test('Agent tool creates a default pipeline and the command summarizes only the 
     assert.equal(canvas.nodes.length, 3)
     assert.equal(canvas.edges.length, 2)
     assert.deepEqual(canvas.nodes.find(n => n.id === videoNodeId).data.params.customNode.values,
-      { engine: 'local-musetalk', endpointUrl: 'http://127.0.0.1:7860', voiceId: 'zh-warm-female', motionScale: 1 })
+      { script: '', ratio: '9:16', avatarId: '', consentConfirmed: false, engine: 'local-musetalk', endpointUrl: 'http://127.0.0.1:7860', voiceId: 'zh-warm-female', motionScale: 1 })
     await assert.rejects(brief([]), /INVALID_SELECTION/)
     assert.deepEqual(await brief([scriptNodeId]), { count: 1, scripts: ['开场白'], avatars: [] })
     assert.deepEqual(await brief([avatarNodeId]), { count: 1, scripts: [], avatars: ['人物形象图'] })
@@ -56,7 +56,7 @@ async function offlineEngine(t, alternateFormats = false) {
     globalThis.fetch = async (url, { method, body, signal }) => {
       signal.throwIfAborted()
       const { origin, pathname } = new URL(url)
-      if (origin !== 'http://engine.invalid') throw new Error('Unexpected endpoint')
+      if (origin !== 'http://127.0.0.1:19783') throw new Error('Unexpected endpoint')
       appendFileSync(${JSON.stringify(requests)}, JSON.stringify({ method, path: pathname, body: JSON.parse(body) }) + '\\n')
       if (!${alternateFormats}) return engineResponse(pathname)
       if (pathname === '/tts') return new Response(wav, { headers: { 'Content-Type': 'audio/wav' } })
@@ -66,7 +66,7 @@ async function offlineEngine(t, alternateFormats = false) {
     require(${JSON.stringify(workerPath)})
   `)
   return {
-    workerPath: entry, endpointUrl: 'http://engine.invalid',
+    workerPath: entry, endpointUrl: 'http://127.0.0.1:19783',
     get requests() { return readFileSync(requests, 'utf8').trim().split('\n').map(line => JSON.parse(line)) },
   }
 }

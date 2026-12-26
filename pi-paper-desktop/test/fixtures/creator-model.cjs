@@ -7,7 +7,7 @@ const draft = { name: '商品三视图', description: '', components: [{ id: 'th
   ]), edges: ['front', 'side', 'back'].map((name) => ({ source: `${name}-text`, target: `${name}-image` })),
 } }] }
 
-async function startCreatorModelFixture({ serializedDraft = false } = {}) {
+async function startCreatorModelFixture({ serializedDraft = false, digitalHuman = false } = {}) {
   const calls = [], seenSchemas = []
   let step = 0, draftDigest, packageId, packageDigest
   const respond = async (req, res) => {
@@ -21,7 +21,22 @@ async function startCreatorModelFixture({ serializedDraft = false } = {}) {
       try { last = JSON.parse(lastTool.content) } catch { throw new Error(`Fixture tool result was not JSON: ${lastTool.content}`) }
     }
     let name, args
-    if (step === 0) { name = 'marketplace_inspect'; args = { componentType: 'template' } }
+    if (digitalHuman) {
+      if (step === 0) { name = 'creator_extension_sdk'; args = {} }
+      if (step === 1) {
+        name = 'creator_extension_write'
+        args = { relativePath: 'avatar-provider.ts', content: `export default vp => vp.registerCloudProvider({
+          id:'avatar', title:'Avatar Fixture', origin:'https://api.example.com', auth:'bearer', modality:'video',
+          model:'avatar', path:'/v1/render', body:{script:'$prompt', avatar:'$field.avatarId'}, urlPath:'data.url'
+        })` }
+      }
+      if (step === 2) {
+        name = 'creator_extension_write'
+        args = { relativePath: 'digital-human-host.ts', example: 'digital-human',
+          placeNode: { nodeTypeId: 'digital-human', values: { engine: 'host-video', script: '你好' } } }
+      }
+    }
+    else if (step === 0) { name = 'marketplace_inspect'; args = { componentType: 'template' } }
     else if (step === 1) { name = 'creator_validate'; args = { draft: serializedDraft ? JSON.stringify(draft) : draft } }
     else if (step === 2) { draftDigest = last.draftDigest; name = 'creator_save'; args = { draft: serializedDraft ? JSON.stringify(draft) : draft, draftDigest } }
     else if (step === 3) { packageId = last.packageId; packageDigest = last.digest; name = 'creator_install'; args = { packageId, digest: packageDigest, componentIds: ['three-views'] } }
@@ -33,7 +48,7 @@ async function startCreatorModelFixture({ serializedDraft = false } = {}) {
       calls.push(name)
       chunk({ role: 'assistant', tool_calls: [{ index: 0, id: `call-${step}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }] })
       chunk({}, 'tool_calls')
-    } else { chunk({ role: 'assistant', content: '已保存商品三视图并插入画布，尚未生成图片。' }); chunk({}, 'stop') }
+    } else { chunk({ role: 'assistant', content: digitalHuman ? '已完成测试请求。' : '已保存商品三视图并插入画布，尚未生成图片。' }); chunk({}, 'stop') }
     step += 1
     res.end('data: [DONE]\n\n')
   }

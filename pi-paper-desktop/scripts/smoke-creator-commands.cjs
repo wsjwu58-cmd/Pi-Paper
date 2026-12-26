@@ -62,10 +62,9 @@ async function selectTwo(ids) {
   console.log('Selected after multi-select:', await evaluate("[...document.querySelectorAll('.react-flow__node.selected')].map(el => el.getAttribute('data-id'))"))
   await until(`JSON.stringify([...document.querySelectorAll('.react-flow__node.selected')].map(el => el.getAttribute('data-id')).sort()) === JSON.stringify(${JSON.stringify([...ids].sort())})`)
 }
-async function useComponent(name, action) {
-  const lookup = `(() => { const aside = document.querySelector('aside[aria-label="插件组件"]');
-    const title = [...(aside?.querySelectorAll('p') || [])].find(el => el.innerText.trim() === ${JSON.stringify(name)});
-    const button = title?.parentElement?.querySelector('button'); return button && !button.disabled && button.innerText.trim() === ${JSON.stringify(action)} ? button : null })()`
+async function useComponent(name) {
+  await evaluate("document.querySelector('.react-flow__node.selected').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))")
+  const lookup = `[...document.querySelectorAll('[role=menu][data-open=true] button')].find(b => !b.disabled && b.innerText.trim() === ${JSON.stringify(name)})`
   await until(`Boolean(${lookup})`)
   await evaluate(`${lookup}.click()`)
 }
@@ -97,7 +96,7 @@ async function main() {
   await evaluate("[...document.querySelectorAll('summary')].find(el => el.innerText.includes('预览组件内容')).click()")
   await until("Boolean(document.querySelector('fieldset legend') && document.querySelector('input[aria-label=分辨率]'))")
   await evaluate(`(() => { const fieldset = [...document.querySelectorAll('fieldset')].find(el => el.querySelector('legend')?.innerText === '参考输入');
-    [...fieldset.querySelectorAll('label')].find(el => el.innerText.trim() === '图片').querySelector('input').click();
+    [...fieldset.querySelectorAll('label')].find(el => el.innerText.split('\\n')[0] === '图片').querySelector('input').click();
     const input = document.querySelector('input[aria-label=分辨率]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '1K');
     input.dispatchEvent(new Event('input', { bubbles: true })); return true })()`)
   await click('检查模型能力')
@@ -136,19 +135,18 @@ async function main() {
   await click('返回画布')
   await until("location.pathname.startsWith('/canvas/') && document.querySelectorAll('.react-flow__node').length === 3")
   await click('添加节点')
-  assert.equal(await evaluate("[...document.querySelector('button[title=添加节点]').parentElement.querySelectorAll('button')].some(el => el.innerText.trim() === '图片')"), false)
-  assert.equal(await evaluate("[...document.querySelector('button[title=添加节点]').parentElement.querySelectorAll('button')].some(el => el.innerText.trim() === '手工棚拍节点')"), true)
+  assert.equal(await evaluate("[...document.querySelector('button[title=添加节点]').parentElement.querySelectorAll('button')].some(el => el.innerText.split('\\n')[0] === '图片')"), false)
+  assert.equal(await evaluate("[...document.querySelector('button[title=添加节点]').parentElement.querySelectorAll('button')].some(el => el.innerText.split('\\n')[0] === '手工棚拍节点')"), true)
   await click('添加节点')
   assert.equal(await evaluate("Boolean(document.querySelector('.react-flow__node[data-id=second]'))"), true)
   await screenshot('basic-node-visibility.png')
   await selectTwo(['first', 'second'])
-  await click('插件组件')
-  await useComponent('分镜表', '导出选区')
+  await useComponent('分镜表')
   await until("Boolean(document.querySelector('[role=dialog][aria-label=导出分镜表]'))")
   assert.equal(await evaluate("document.querySelectorAll('[role=dialog][aria-label=导出分镜表] ol li').length"), 2)
   await screenshot('storyboard-preview.png')
   await evaluate("document.querySelector('[role=dialog][aria-label=导出分镜表] button').click()")
-  await useComponent('横向排列', '应用到选中节点')
+  await useComponent('横向排列')
   await until("document.querySelector('[role=dialog][aria-label=确认应用预设]')?.innerText.includes('排列所选的 2 个节点')")
   await evaluate("[...document.querySelectorAll('[role=dialog][aria-label=确认应用预设] button')].find(el => el.innerText.trim() === '应用').click()")
   await until(`${read}.then(canvas => { const a = canvas.nodes.find(n => n.id === 'first'), b = canvas.nodes.find(n => n.id === 'second'); return a && b && a.position.y === b.position.y && b.position.x < 400 })`)

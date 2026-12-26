@@ -68,6 +68,9 @@ export function ProviderConfigurationPage() {
     },
   })
   const [selectedProviderId, setSelectedProviderId] = useState('')
+  useEffect(() => bridge?.extensions?.subscribeChanges(event => {
+    if (!event.canvasChanged) void refetch()
+  }), [refetch])
   const selectedProvider = data?.providers.find((provider) => provider.id === selectedProviderId) ?? data?.providers[0]
   const [baseUrl, setBaseUrl] = useState('')
   const [timeoutSeconds, setTimeoutSeconds] = useState(120)
@@ -475,7 +478,7 @@ function ProviderNavItem({ provider, models, selected, onClick }: {
   const enabledCount = models.filter((model) =>
     model.providerId === provider.id && model.implemented && model.enabled,
   ).length
-  const serviceHint = provider.id === 'volcengine'
+  const serviceHint = provider.id.startsWith('plugin-') ? uiText('项目扩展') : provider.id === 'volcengine'
     ? uiText("文本 / 图片服务")
     : provider.id === 'volcengine-ark'
       ? uiText("Seedance 视频服务")
@@ -598,7 +601,9 @@ function ProviderEditor({
             <h2>{uiText(providerName)}</h2>
             {provider.configured && <span className="provider-config-saved-badge">{uiText("凭据已保存")}</span>}
           </div>
-          <p>{uiText("配置 ")}{uiText(providerName)} {uiText("的官方 API 凭据，启用已接入模型并设置默认参数。")}</p>
+          {provider.id.startsWith('plugin-')
+            ? <p>{uiText('项目扩展')} · <strong>{provider.baseUrl}</strong> · {uiText('请核对服务域名后填写专用 API Key。')}</p>
+            : <p>{uiText("配置 ")}{uiText(providerName)} {uiText("的官方 API 凭据，启用已接入模型并设置默认参数。")}</p>}
         </div>
       </div>
 
@@ -660,12 +665,13 @@ function ProviderEditor({
             <input
               id="provider-base-url"
               value={baseUrl}
+              readOnly={provider.id.startsWith('plugin-')}
               onChange={(event) => onBaseUrlChange(event.target.value)}
               disabled={busy}
               spellCheck={false}
               placeholder={provider.baseUrl || uiText("官方 API 地址")}
             />
-            <p>{uiText("使用该厂商提供的官方 API 地址。")}</p>
+            <p>{provider.id.startsWith('plugin-') ? uiText('服务地址由扩展声明，变更后需重新配置密钥。') : uiText("使用该厂商提供的官方 API 地址。")}</p>
           </div>
           <div className="provider-config-field">
             <label htmlFor="provider-timeout">{uiText("请求超时")}</label>

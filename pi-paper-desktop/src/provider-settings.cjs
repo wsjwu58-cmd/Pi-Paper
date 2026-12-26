@@ -278,6 +278,9 @@ function createProviderSettings({ directory, safeStorage, catalog, legacyCredent
     const provider = definition(input.providerId)
     if (provider.configurable === false) throw failure('PROVIDER_UNAVAILABLE', provider.unavailableReason || '该厂商尚未完成官方接入。')
     const rawBaseUrl = input.baseUrl ?? previous.baseUrl ?? provider.baseUrl
+    if (provider.id.startsWith('plugin-') && rawBaseUrl !== provider.baseUrl) {
+      throw failure('PROVIDER_ENDPOINT_INVALID', '扩展云服务地址已绑定，不能直接更改。')
+    }
     if (typeof rawBaseUrl !== 'string' || rawBaseUrl.length > 2048) {
       throw failure('PROVIDER_ENDPOINT_INVALID', '请使用该厂商官方 HTTPS API 地址。')
     }
@@ -298,7 +301,8 @@ function createProviderSettings({ directory, safeStorage, catalog, legacyCredent
     }
     const providerModels = catalog().models.filter((m) => m.providerId === provider.id)
     const modelIds = new Set(providerModels.map((m) => m.id))
-    const enabled = input.enabledModelIds ?? previous.enabledModelIds ?? []
+    const enabled = input.enabledModelIds ?? previous.enabledModelIds ??
+      (provider.id.startsWith('plugin-') ? providerModels.map(model => model.id) : [])
     if (!Array.isArray(enabled) || enabled.length > 200 || enabled.some((id) => typeof id !== 'string' || !modelIds.has(id))) {
       throw failure('PROVIDER_MODELS_INVALID', '启用列表包含未知模型。')
     }

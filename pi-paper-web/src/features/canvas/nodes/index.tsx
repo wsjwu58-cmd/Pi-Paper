@@ -10,6 +10,7 @@ import type { GenerationTask, Id, ModelInfo, NodePayload, PageResult } from '@/l
 import type { DesktopTask } from '@/desktop/desktop-bridge'
 import { useCanvasStore, nodeMediaUrl, type FlowNode } from '../canvasStore'
 import { NODE_COLORS, statusBadge } from './NodeShell'
+import { AudioNodeIcon, ImageNodeIcon, VideoNodeIcon } from './NodeTypeIcons'
 import { NodeEditorDialog, NodeFloatingToolbar, useUpstreamRefs, type UpstreamRef } from './NodeEditorPanel'
 import { SplitNodeLayout } from './SplitNodeLayout'
 import { textNodeContent } from './textContent'
@@ -339,18 +340,25 @@ function OutputGrid({
   )
 }
 
-function ImageIconPlaceholder({ compact = false }: { compact?: boolean }) {
-  useUiLanguage()
+function MediaNodePlaceholder({
+  type,
+  compact = false,
+}: {
+  type: 'image' | 'video' | 'audio'
+  compact?: boolean
+}) {
+  const Icon = type === 'video' ? VideoNodeIcon : type === 'audio' ? AudioNodeIcon : ImageNodeIcon
+  const heightClass =
+    type === 'image'
+      ? compact
+        ? 'h-[196px]'
+        : 'h-[144px]'
+      : compact
+        ? 'h-[156px]'
+        : 'h-[124px]'
   return (
-    <div className={`flex flex-col items-center text-[#b0b0b8] ${compact ? 'gap-1 py-2' : 'gap-2'}`}>
-      <div className={`flex items-center justify-center rounded-2xl bg-white shadow-sm ${compact ? 'h-8 w-8' : 'h-12 w-12'}`}>
-        <svg width={compact ? 16 : 22} height={compact ? 16 : 22} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
-          <rect x="3" y="3" width="18" height="18" rx="3" />
-          <circle cx="9" cy="9" r="1.5" />
-          <path d="M3 16l5-4 4 3 4-5 5 6" />
-        </svg>
-      </div>
-      {!compact && <span className="text-[11px] font-semibold">{uiText("生成结果将展示在此处")}</span>}
+    <div className={`vp-node-placeholder flex w-full items-center justify-center ${heightClass}`}>
+      <Icon size={compact ? 46 : 38} />
     </div>
   )
 }
@@ -735,8 +743,9 @@ const TextNodeView = memo(function TextNodeView(props: NodeProps<FlowNode>) {
         accentColor={meta.color}
         label="Text"
         icon={meta.icon}
-        topMinHeight="min-h-[72px]"
-        topMinHeightCollapsed="min-h-0"
+        collapsedWidth={268}
+        topMinHeight="min-h-[88px]"
+        topMinHeightCollapsed={displayOutput ? 'min-h-0' : 'min-h-[128px]'}
         topContent={
           selected ? (
             <textarea
@@ -751,7 +760,7 @@ const TextNodeView = memo(function TextNodeView(props: NodeProps<FlowNode>) {
           ) : displayOutput ? (
             <div data-text-output-area className="w-full max-h-[120px] overflow-hidden"><AgentMarkdown text={displayOutput} className="!text-[12px] !leading-relaxed" compact /></div>
           ) : (
-            <div data-text-output-area className="px-0 py-0 text-[12px] text-[#b0b0b8]">{uiText("点击编辑文本")}</div>
+            <div data-text-output-area className="w-full px-0 py-0 text-left text-[12px] text-[#b0b0b8]">{uiText("点击编辑文本")}</div>
           )
         }
         bottom={<SplitNodeEditor node={node} models={props.data.models ?? []} latest={latest} selected={selected} />}
@@ -833,7 +842,7 @@ const ImageNodeView = memo(function ImageNodeView(props: NodeProps<FlowNode>) {
         generationProgress={generationProgress}
         generationTaskStatus={latest?.status ?? null}
         cropEditing={Boolean(cropRequest)}
-        collapsedWidth={Number(node.params.cropPreviewWidth) || 280}
+        collapsedWidth={Number(node.params.cropPreviewWidth) || (outputs.length > 0 || mediaUrl ? 280 : 204)}
         accentColor={meta.color}
         label="Image"
         icon={meta.icon}
@@ -842,7 +851,7 @@ const ImageNodeView = memo(function ImageNodeView(props: NodeProps<FlowNode>) {
           onUpload: (f) => uploadNodeOutput(node.id, node, f),
           onDesktopImport: () => importDesktopImageToNode(node.id, node),
         }}
-        mediaFrame={outputs.length > 0 || mediaUrl ? 'natural' : undefined}
+        mediaFrame={outputs.length > 0 || mediaUrl ? 'natural' : 'fill'}
         topMinHeight="min-h-[72px]"
         topMinHeightCollapsed="min-h-[72px]"
         topContent={
@@ -866,15 +875,17 @@ const ImageNodeView = memo(function ImageNodeView(props: NodeProps<FlowNode>) {
                   Crop {Number(node.params.cropIndex)}
                 </div>
               )}
-              <div className="relative flex h-full w-full items-center justify-center overflow-hidden bg-[#f4f4f9]">
-                {outputs.length > 0 ? (
+              {outputs.length > 0 ? (
+                <div className="relative flex h-full w-full items-center justify-center overflow-hidden bg-[#f4f4f9]">
                   <OutputGrid outputs={outputs} />
-                ) : mediaUrl ? (
+                </div>
+              ) : mediaUrl ? (
+                <div className="relative flex h-full w-full items-center justify-center overflow-hidden bg-[#f4f4f9]">
                   <MediaContent url={mediaUrl} outputType="image" naturalSize />
-                ) : (
-                  <ImageIconPlaceholder compact={!selected} />
-                )}
-              </div>
+                </div>
+              ) : (
+                <MediaNodePlaceholder type="image" compact={!selected} />
+              )}
             </div>
           )
         }
@@ -926,27 +937,28 @@ const VideoNodeView = memo(function VideoNodeView(props: NodeProps<FlowNode>) {
         accentColor={meta.color}
         label="Video"
         icon={meta.icon}
+        collapsedWidth={mediaUrl ? 280 : 268}
         topUpload={{
           accept: 'video/*',
           onUpload: (f) => uploadNodeOutput(node.id, node, f),
           unavailableReason: isDesktopRuntime() ? uiText("桌面本地暂不支持导入视频素材") : undefined,
         }}
-        mediaFrame={mediaUrl ? 'natural' : undefined}
+        mediaFrame={mediaUrl ? 'natural' : 'fill'}
         topMinHeight="min-h-[72px]"
         topMinHeightCollapsed="min-h-[72px]"
         topContent={
-          <div className="relative flex h-full w-full items-center justify-center overflow-hidden bg-[#111]/90">
-            {mediaUrl ? (
+          mediaUrl ? (
+            <div className="relative flex h-full w-full items-center justify-center overflow-hidden bg-[#111]/90">
               <MediaContent
                 url={out?.url ?? assetFallback}
                 meta={out?.meta as Record<string, unknown>}
                 outputType={out?.outputType === 'image' ? 'image' : 'video'}
                 naturalSize
               />
-            ) : (
-              <ImageIconPlaceholder compact={!selected} />
-            )}
-          </div>
+            </div>
+          ) : (
+            <MediaNodePlaceholder type="video" compact={!selected} />
+          )
         }
         bottom={<SplitNodeEditor node={node} models={props.data.models ?? []} latest={latest} selected={selected} />}
         extra={selected ? <TaskHistoryBar nodeId={node.id} tasks={tasks} latest={latest} /> : null}
@@ -989,6 +1001,8 @@ const AudioNodeView = memo(function AudioNodeView(props: NodeProps<FlowNode>) {
         accentColor={meta.color}
         label="Audio"
         icon={meta.icon}
+        collapsedWidth={mediaUrl || out ? 280 : 268}
+        mediaFrame={mediaUrl || out ? undefined : 'fill'}
         topMinHeight="min-h-[72px]"
         topMinHeightCollapsed="min-h-[48px]"
         topUpload={{
@@ -1000,7 +1014,7 @@ const AudioNodeView = memo(function AudioNodeView(props: NodeProps<FlowNode>) {
           mediaUrl || out ? (
             <MediaContent url={out?.url ?? assetFallback} meta={out?.meta as Record<string, unknown>} outputType="audio" />
           ) : (
-            <div className="text-[12px] text-[#b0b0b8]">{uiText("点击编辑音频")}</div>
+            <MediaNodePlaceholder type="audio" compact={!selected} />
           )
         }
         bottom={<SplitNodeEditor node={node} models={props.data.models ?? []} latest={latest} selected={selected} />}

@@ -1,0 +1,324 @@
+.vp-agent-composer {
+  --composer-frame: #f5f6f7;
+  --composer-surface: #fff;
+  --composer-menu: #fff;
+  --composer-line: #e1e3e7;
+  --composer-text: #222328;
+  --composer-muted: #737681;
+  --composer-hint: #888c95;
+  --composer-hover: #f0f1f3;
+  --composer-accent: #177ee7;
+  --composer-off: #ebedef;
+  --composer-key: #ebedef;
+  container-type: inline-size;
+  position: relative;
+  margin: 24px 5px 6px;
+  border: 1px solid var(--composer-line);
+  background: var(--composer-frame);
+  color: var(--composer-text);
+  border-radius: 26px;
+  padding: 0 4px 4px;
+  font-size: 13px;
+  line-height: 20px;
+  box-shadow: 0 2px 12px #11182708;
+}
+html[data-theme='dark'] .vp-agent-motion:has(.vp-agent-composer) {
+  --canvas-surface: #0a0a0b;
+  --canvas-surface-muted: #19191b;
+  --canvas-border: #2a2a2d;
+  --canvas-muted: #a1a1aa;
+  --canvas-text: #e7e7e8;
+}
+html[data-theme='dark'] .vp-agent-composer {
+  --composer-frame: #1a1a1a;
+  --composer-surface: #111;
+  --composer-menu: #111;
+  --composer-line: #272729;
+  --composer-text: #f4f4f5;
+  --composer-muted: #a1a1aa;
+  --composer-hint: #767678;
+  --composer-hover: #282828;
+  --composer-accent: #49a5ff;
+  --composer-off: #28282a;
+  --composer-key: #2b2b2d;
+}
+.vp-agent-scope {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 40px;
+  padding-inline: 14px;
+  color: var(--composer-muted);
+  font-weight: 500;
+}
+.vp-agent-composer svg { flex-shrink: 0; }
+.vp-agent-composer :is(button, input):focus-visible {
+  outline: 2px solid var(--composer-accent);
+  outline-offset: -2px;
+}
+.vp-agent-input {
+  position: relative;
+  border-radius: 20px;
+  border: 1px solid var(--composer-line);
+  background: var(--composer-surface);
+  transition: border-color 140ms ease;
+}
+.vp-agent-input:has(textarea:focus) { border-color: color-mix(in srgb, var(--composer-line), var(--composer-muted) 40%); }
+.vp-agent-entry { position: relative; }
+.vp-agent-entry .vp-agent-textarea {
+  --vp-input-surface: transparent;
+  --canvas-text: var(--composer-text);
+}
+.vp-agent-entry .vp-agent-textarea,
+.vp-agent-placeholder {
+  display: block;
+  width: 100%;
+  min-height: 60px;
+  padding: 14px 16px 4px;
+  background: transparent;
+  color: var(--composer-text);
+  line-height: 21px;
+  font-size: 14px;
+  font-weight: 450;
+  outline: none;
+  resize: none;
+  field-sizing: content;
+  max-height: min(28vh, 220px);
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+}
+.vp-agent-placeholder {
+  position: absolute;
+  inset: 0;
+  color: var(--composer-hint);
+  pointer-events: none;
+  overflow: hidden;
+  padding-right: 25px;
+}
+.vp-agent-placeholder kbd {
+  display: inline-block;
+  font: inherit;
+  font-size: 13px;
+  line-height: 19px;
+  min-width: 20px;
+  margin: 0 3px;
+  padding-inline: 3px;
+  border-radius: 5px;
+  background: var(--composer-key);
+  text-align: center;
+}
+.vp-agent-entry:has(.vp-agent-placeholder) .vp-agent-textarea::placeholder { color: transparent; }
+.vp-agent-tools {
+  display: flex;
+  align-items: center;
+  position: relative;
+  gap: 1px;
+  padding: 4px 16px 8px 12px;
+}
+.vp-agent-tools > button,
+.vp-composer-menu-heading button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  color: var(--composer-muted);
+  transition: background-color 140ms, color 140ms;
+}
+.vp-agent-tools > button:not(:disabled):hover, .vp-composer-menu-heading button:hover {
+  color: var(--composer-text);
+  background: var(--composer-hover);
+}
+.vp-agent-tools > button[aria-expanded='true'] { color: var(--composer-text); }
+.vp-agent-tools > button[data-agent-composer-control='mode']:hover { color: var(--composer-accent); }
+.vp-agent-tools > button[data-agent-composer-control='mode'] {
+  color: var(--composer-accent);
+  width: auto;
+  max-width: 42%;
+  gap: 4px;
+  padding: 0 5px;
+  font-size: 12px;
+  font-weight: 600;
+  margin-right: 4px;
+}
+.vp-mode-caret { color: var(--composer-muted); transition: transform 150ms; }
+.vp-agent-tools [aria-expanded='true'] .vp-mode-caret { transform: rotate(180deg); }
+.vp-agent-tools > button.vp-agent-send {
+  margin-left: 1px;
+  border-radius: 50%;
+  color: var(--composer-surface);
+  background-color: var(--composer-text);
+}
+.vp-agent-tools > button.vp-agent-send:hover:not(:disabled) { color: #fff; background: var(--composer-accent); }
+.vp-agent-tools > button:disabled { opacity: .55; }
+.vp-agent-tools > button.vp-agent-send:disabled {
+  opacity: 1;
+  background: var(--composer-off);
+  color: var(--composer-hint);
+  cursor: not-allowed;
+}
+.vp-composer-menu {
+  position: absolute;
+  z-index: 35;
+  bottom: calc(100% + 1px);
+  left: 10px;
+  width: min(244px, 100% - 20px);
+  padding: 6px;
+  border-radius: 15px;
+  border: 1px solid var(--composer-line);
+  background: var(--composer-menu);
+  color: var(--composer-text);
+  box-shadow: 0 12px 32px #0002, 0 2px 6px #00000008;
+  max-height: min(338px, 100dvh - 120px);
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.vp-composer-menu[data-menu='mode'] { width: 191px; }
+.vp-agent-tools:has(.vp-composer-menu:is([data-menu='mention'], [data-menu='dictation'])) { position: static; }
+.vp-composer-menu:is([data-menu='mention'], [data-menu='dictation']) { bottom: calc(100% + 6px); }
+.vp-composer-menu[data-menu='dictation'] { pointer-events: none; }
+.vp-composer-menu[data-menu='dictation'],
+.vp-composer-menu[data-menu='model'],
+.vp-composer-menu[data-menu='models'] {
+  left: auto;
+  right: 10px;
+  width: min(320px, 100% - 20px);
+}
+.vp-composer-menu:is([data-menu='model'], [data-menu='models']) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+.vp-composer-option,
+.vp-model-current,
+.vp-model-choice {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  border-radius: 10px;
+  color: inherit;
+  padding: 8px 10px;
+  text-align: left;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+}
+.vp-composer-option:hover, .vp-composer-option[aria-checked='true'], .vp-composer-option[aria-pressed='true'],
+.vp-model-current:hover, .vp-model-choice:hover, .vp-model-choice:focus-visible { background: var(--composer-hover); }
+.vp-composer-menu-heading {
+  display: flex;
+  gap: 1px;
+  align-items: center;
+  padding: 8px 10px 4px;
+  flex: none;
+  font-size: 13px;
+  font-weight: 650;
+}
+.vp-composer-menu-heading button { color: var(--composer-text); }
+.vp-menu-caption, .vp-menu-hint {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--composer-muted);
+  padding: 8px 10px;
+}
+button + .vp-menu-caption { border-top: 1px solid var(--composer-line); margin-top: 4px; }
+.vp-model-choices {
+  margin-bottom: 8px;
+  padding: 4px 6px 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+.vp-model-choices:hover { scrollbar-color: var(--composer-line) transparent; }
+.vp-model-choice {
+  align-items: flex-start;
+  padding: 10px 11px;
+  font-size: 13px;
+  line-height: 18px;
+}
+.vp-model-choice + .vp-model-choice { margin-top: 6px; }
+.vp-model-choice .vp-brand-mark { margin-top: 1px; }
+.vp-model-info {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--composer-muted);
+}
+.vp-model-name, .vp-model-tokens { display: flex; align-items: center; gap: 5px; }
+.vp-model-name { font-size: 13px; line-height: 18px; color: var(--composer-text); }
+.vp-model-window { flex: none; font-size: 11px; color: var(--composer-muted); }
+.vp-model-summary { padding: 14px 16px 18px; }
+.vp-model-current {
+  width: fit-content;
+  max-width: 100%;
+  margin: auto;
+  padding: 6px 10px;
+  font-size: 12px;
+  line-height: 20px;
+}
+.vp-effort { display: block; margin-top: 9px; }
+.vp-effort-label { display: flex; justify-content: space-between; font-size: 12px; line-height: 18px; font-weight: 650; }
+.vp-effort-label > span { font-weight: 500; }
+.vp-effort-fixed { padding-top: 6px; text-align: center; color: var(--composer-muted); font-size: 12px; }
+.vp-effort-track {
+  display: block;
+  height: 24px;
+  position: relative;
+  margin-top: 11px;
+}
+.vp-effort-stops {
+  position: absolute;
+  inset: 2px 0;
+  background: var(--composer-hover);
+  border-radius: 99px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-inline: 10px;
+  pointer-events: none;
+}
+.vp-effort-stops i { background: var(--composer-hint); width: 4px; height: 4px; border-radius: 50%; }
+.vp-effort-track input {
+  appearance: none;
+  cursor: pointer;
+  width: 100%;
+  height: 100%;
+  position: relative;
+  border-radius: 99px;
+  background: transparent;
+  display: block;
+}
+.vp-effort-track input::-webkit-slider-thumb {
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  border: 1px solid color-mix(in srgb, var(--composer-menu), var(--composer-muted) 36%);
+  background: var(--composer-menu);
+  border-radius: 50%;
+  box-shadow: 0 1px 3px #0001;
+}
+.vp-effort-track input:active::-webkit-slider-thumb { border-color: var(--composer-accent); }
+@container (max-width: 330px) {
+  .vp-agent-tools { gap: 0; padding-inline: 6px 8px; }
+  .vp-agent-tools > button { width: 29px; }
+  .vp-agent-tools > button.vp-agent-send { width: 32px; }
+  .vp-agent-tools > button[data-agent-composer-control='mode'] { gap: 2px; margin-right: 0; }
+  .vp-agent-tools > button[title][data-agent-composer-control='mode'] span { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+  .vp-agent-placeholder, .vp-agent-entry .vp-agent-textarea { font-size: 13px; padding-inline: 12px; }
+}
+.vp-composer-trim, .vp-compose-leaf { pointer-events: none; position: absolute; }
+.vp-composer-trim { width: calc(100% - 26px); height: 32px; top: -29px; left: 13px; }
+.vp-compose-leaf { top: 0; right: 0; width: 68px; opacity: .84; }
+.vp-leaf-start { top: auto; right: auto; bottom: 0; left: 0; width: 40px; transform: rotate(180deg); opacity: .55; }
+.vp-agent-input:has(.vp-agent-textarea:not(:placeholder-shown)) .vp-compose-leaf:not(.vp-leaf-start),
+.vp-agent-input:has(.vp-agent-textarea:focus) .vp-compose-leaf:not(.vp-leaf-start) { visibility: hidden; }

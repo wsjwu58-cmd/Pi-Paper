@@ -1,6 +1,7 @@
 const path = require('node:path')
 const fs = require('node:fs/promises')
 const { randomUUID } = require('node:crypto')
+const { setTimeout: delay } = require('node:timers/promises')
 const { inspectExtension } = require('./extension-discovery.cjs')
 const { executeExtensionNode, importAssetFile } = require('./extension-node-runtime.cjs')
 
@@ -15,6 +16,8 @@ async function extensionList(manager, directory) {
     old.status === 'trusted' && old.extensionId === item.extensionId && old.digest === item.digest)).map(item => item.extensionId))
   const contributions = Object.fromEntries(groups.map(group =>
     [group, (loaded?.[group] ?? []).filter(item => active.has(item.extensionId))]))
+  contributions.cloudProviders = (loaded?.cloudProviders ?? []).filter(item => active.has(item.extensionId))
+    .map(({ extensionId, id, title, description }) => ({ extensionId, id, title, description }))
   return {
     extensions: extensions.map(({ extensionId, scope, status, digest, sourcePreview }) =>
       ({ extensionId, scope, status, digest, sourcePreview })),
@@ -47,7 +50,7 @@ async function copyExtension(source, root, scope, manager) {
   })
 }
 
-function createExtensionRpc({ core, activeDirectory, send, approve, submit }) {
+function createExtensionRpc({ core, activeDirectory, send, approve, submit, listModels }) {
   const prompts = new Map()
   async function scope(ctx) {
     const project = await core.request('project:get-active')
@@ -55,7 +58,21 @@ function createExtensionRpc({ core, activeDirectory, send, approve, submit }) {
     if (!project || !ctx.projectDir || activeDirectory() !== ctx.projectDir) throw new Error('PROJECT_CHANGED')
     return { projectId: project.projectId, canvasId: project.canvasId }
   }
-  const taskView = task => ({ taskId: task.taskId, status: task.status, modality: task.modality })
+  async function taskView(project, task) {
+    const { taskId, status, modality, errorCode, errorMessage } = task
+    const view = { taskId, status, modality }
+    if (errorCode) view.errorCode = errorCode
+    if (errorMessage) view.errorMessage = errorMessage
+    if (status === 'succeeded') {
+      if (modality === 'text') view.outputText = await core.request('task:read-output', { ...project, taskId })
+      else {
+        const output = await core.request('task:resolve-output-preview', { ...project, taskId, outputIndex: 0 })
+        view.outputFilePath = output.filePath
+        view.mimeType = output.mimeType
+      }
+    }
+    return view
+  }
   return {
     respondUiPrompt({ requestId, value, cancelled }) {
       const finish = prompts.get(requestId)
@@ -120,8 +137,11 @@ function createExtensionRpc({ core, activeDirectory, send, approve, submit }) {
       const [input] = ctx.args
       if (!input || !['cloud', 'local'].includes(input.providerType) || !input.modelId || !input.providerId) return false
       const canvas = await core.request('canvas:load', project)
-      if (!canvas.nodes.some(node => node.id === input.nodeId && node.type === input.modality)) return false
-      const request = { ...project, nodeId: input.nodeId, canvasVersion: canvas.version, modality: input.modality,
+      if (ctx.expectedVersion !== undefined && ctx.expectedVersion !== canvas.version) throw new Error('CANVAS_VERSION_CONFLICT')
+      const nodeId = input.nodeId ?? ctx.nodeId
+      if (ctx.nodeId && nodeId !== ctx.nodeId) return false
+      if (!canvas.nodes.some(node => node.id === nodeId && node.type === input.modality)) return false
+      const request = { ...project, nodeId, canvasVersion: canvas.version, modality: input.modality,
         providerType: input.providerType, providerId: input.providerId, modelId: input.modelId,
         parameters: input.parameters ?? {}, prompt: input.prompt }
       ctx.approved = await approve(ctx.extensionId, request, ctx.signal)
@@ -129,12 +149,47 @@ function createExtensionRpc({ core, activeDirectory, send, approve, submit }) {
     },
     async onMediaRpc(ctx) {
       const project = await scope(ctx)
-      if (ctx.method === 'getTask') {
-        const [arg] = ctx.args
-        return taskView(await core.request('task:get', { ...project, taskId: arg?.taskId ?? arg }))
+      const [arg, options] = ctx.args
+      if (ctx.method === 'listModels') {
+        const modalities = arg == null ? ['video', 'image', 'audio', 'text'] : [arg]
+        const bindings = []
+        for (const modality of modalities) {
+          const result = await listModels({ modality })
+          for (const model of result.bindings) {
+            if (!model.available || !['local', 'cloud'].includes(model.providerType)) continue
+            const { id, displayName, providerId, providerName, providerType, inputModes, supportedResolutions } = model
+            bindings.push({ id, displayName, providerId, providerName, providerType, modality, inputModes, supportedResolutions,
+              supportsInlineAudio: model.supportsInlineAudio === true,
+              supportsGenerateAudio: model.supportsGenerateAudio === true, ratios: model.ratios ?? [], fields: model.fields ?? [] })
+          }
+        }
+        await scope(ctx)
+        return { bindings }
+      }
+      if (ctx.method === 'getTask' || ctx.method === 'waitForTask') {
+        const taskId = arg?.taskId ?? arg
+        if (typeof taskId !== 'string' || !taskId) throw new Error('INVALID_TASK_ID')
+        const timeout = options?.timeoutMs ?? arg?.timeoutMs ?? 900_000
+        const interval = options?.pollIntervalMs ?? arg?.pollIntervalMs ?? 750
+        if (!Number.isSafeInteger(timeout) || timeout < 1 || timeout > 960_000 ||
+            !Number.isSafeInteger(interval) || interval < 1) throw new Error('INVALID_INPUT')
+        const deadline = Date.now() + timeout
+        for (;;) {
+          ctx.signal.throwIfAborted()
+          const task = await core.request('task:get', { ...project, taskId })
+          if (ctx.method === 'getTask' || !['running', 'queued'].includes(task.status)) {
+            const view = await taskView(project, task)
+            await scope(ctx)
+            return view
+          }
+          const remaining = deadline - Date.now()
+          if (remaining <= 0) throw new Error('TASK_WAIT_TIMEOUT')
+          await delay(Math.min(remaining, Math.max(interval, 100), 5000), undefined, { signal: ctx.signal })
+          await scope(ctx)
+        }
       }
       if (!ctx.approved || ctx.approved.projectId !== project.projectId) throw new Error('CONFIRMATION_REQUIRED')
-      return taskView(await submit(ctx.approved, ctx.signal))
+      return taskView(project, await submit(ctx.approved, ctx.signal))
     },
   }
 }

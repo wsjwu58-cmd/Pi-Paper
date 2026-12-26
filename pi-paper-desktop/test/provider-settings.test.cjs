@@ -529,3 +529,60 @@ test('provider settings refuse cleartext fallback when secure storage is unavail
   await assert.rejects(rawProviderSettings.save(config('openai', { expectedRevision: 0, credentials: { apiKey: API_KEY } })),
     (error) => error.code === 'SECURE_STORAGE_UNAVAILABLE')
 })
+
+test('project provider needs only a Key and resumes a submitted job without sending another POST', async t => {
+  const { cloudBinding } = require('../dist/pi-official-media.cjs')
+  const { runOfficialTask } = require('../src/generation-worker.cjs')
+  const spec = { id: 'avatar', title: 'Avatar', origin: 'https://api.example.com', auth: 'x-api-key',
+    modality: 'video', model: 'avatar', path: '/v1/videos', body: { text: '$prompt', avatar_id: '$field.avatarId' },
+    poll: { idPath: 'data.id', path: '/v1/videos/{id}', statusPath: 'data.status', success: ['done'], failure: ['failed'] },
+    urlPath: 'data.url' }
+  const bind = (patch, project = 'p1') => cloudBinding({ ...spec, ...patch }, project, 'project:cloud.ts')
+  const { provider, model } = bind()
+  for (const origin of ['http://api.example.com', 'https://localhost', 'https://127.0.0.1', 'https://example.com/path']) {
+    assert.throws(() => bind({ origin }))
+  }
+  assert.throws(() => bind({ path: '//unrelated.com' }))
+  assert.throws(() => bind({ body: { authorization: 'token', text: '$prompt' } }))
+  assert.notEqual(bind({ origin: 'https://other.example.com' }).provider.id, provider.id)
+  assert.notEqual(bind({}, 'p2').provider.id, provider.id)
+  const { directory, providerSettings } = await setup(t, { catalog: () => ({ providers: [provider], models: [model] }) })
+  const before = await providerSettings.snapshot()
+  assert.equal(before.models[0].enabled, false)
+  assert.deepEqual(before.providers[0].enabledModelIds, [model.id])
+  const config = { providerId: provider.id, credentials: { apiKey: API_KEY } }
+  await assert.rejects(providerSettings.save({ ...config, baseUrl: 'https://other.example.com' }), e => e.code === 'PROVIDER_ENDPOINT_INVALID')
+  const saved = await providerSettings.save(config)
+  assert.equal(saved.models[0].enabled, true)
+  assert.ok(!JSON.stringify(saved).includes(API_KEY))
+  assert.ok(!(await fs.readFile(path.join(directory, 'providers.json'), 'utf8')).includes(API_KEY))
+  const binding = await providerSettings.resolve(provider.id, model.id, 'video')
+  const job = { ...binding, cloudService: spec, modality: 'video', taskId: require('node:crypto').randomUUID(),
+    outputDirectory: directory, prompt: '你好', parameters: { fields: { avatarId: 'a1' } } }
+  const checkpoints = []
+  const calls = []
+  const deps = {
+    checkpoint: async c => checkpoints.push(c),
+    requestCloudJson: async (url, headers, timeout, body) => {
+      assert.equal(headers['x-api-key'], API_KEY)
+      assert.equal(url.origin, spec.origin)
+      calls.push(url.pathname)
+      if (body) {
+        assert.deepEqual(JSON.parse(body), { text: job.prompt, avatar_id: 'a1' })
+        return { data: { id: 'task-1' } }
+      }
+      return { data: { status: 'done', url: 'https://media.example.com/result.mp4' } }
+    },
+    download: async (url, dir, id, modality, options) => {
+      assert.equal(url, 'https://media.example.com/result.mp4')
+      assert.deepEqual(options, {})
+      return 'result.mp4'
+    },
+  }
+  assert.equal((await runOfficialTask(job, deps)).outputPath, 'result.mp4')
+  assert.deepEqual(checkpoints, [{ phase: 'submitting' }, { phase: 'submitted', remoteTaskId: 'task-1' }])
+  await runOfficialTask({ ...job, remoteTaskId: checkpoints[1].remoteTaskId }, deps)
+  assert.deepEqual(calls, ['/v1/videos', '/v1/videos/task-1', '/v1/videos/task-1'])
+  await assert.rejects(runOfficialTask({ ...job, endpoint: 'https://other.example.com' }, deps), /绑定/)
+  assert.equal(calls.length, 3)
+})

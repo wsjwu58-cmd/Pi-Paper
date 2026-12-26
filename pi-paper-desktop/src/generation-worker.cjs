@@ -1256,6 +1256,39 @@ function officialReferences(parameters = {}) {
   return refs
 }
 
+// Resolve and pin the address for each request. Never follow a redirect with credentials.
+async function requestCloudJson(url, headers, timeout, body) {
+  const addresses = await resolvePublicAddress(url.hostname)
+  return new Promise((resolve, reject) => {
+    const fail = () => reject(new WorkerFailure('CLOUD_REQUEST_FAILED', '云服务请求失败，请核实任务状态后再试。'))
+    const req = require('node:https').request(url, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: { ...headers, accept: 'application/json', 'content-type': 'application/json' },
+      agent: false, signal: AbortSignal.timeout(Math.max(1, timeout)),
+      lookup: (_host, options, cb) => options?.all ? cb(null, addresses) : cb(null, addresses[0].address, addresses[0].family),
+    }, response => {
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        response.destroy()
+        reject(new WorkerFailure('CLOUD_REQUEST_FAILED', '云服务请求失败，HTTP ' + response.statusCode))
+        return
+      }
+      const chunks = []
+      let size = 0
+      response.on('error', fail)
+      response.on('data', chunk => {
+        size += chunk.length
+        if (size > MAX_RESPONSE_BYTES) { response.destroy(); fail(); return }
+        chunks.push(chunk)
+      })
+      response.once('end', () => {
+        try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))) } catch { fail() }
+      })
+    })
+    req.once('error', fail)
+    req.end(body)
+  })
+}
+
 async function runOfficialTask(job, dependencies = {}) {
   assertTaskOutputTarget(job)
   const api = dependencies.api || require(path.join(__dirname, '..', 'dist', 'pi-official-media.cjs'))
@@ -1318,7 +1351,7 @@ async function runOfficialTask(job, dependencies = {}) {
     const checkpoint = dependencies.checkpoint || (async () => {
       throw new WorkerFailure('TASK_CHECKPOINT_REQUIRED', '异步生成需要持久化任务检查点。')
     })
-  const result = await api.executeOfficialGeneration(input, {
+  const options = {
     apiKey: job.apiKey, credentials: job.credentials, baseUrl: job.endpoint, timeoutMs: job.timeoutMs,
     onSubmitting: async () => checkpoint({ phase: 'submitting' }),
     onSubmitted: async (value) => {
@@ -1326,7 +1359,10 @@ async function runOfficialTask(job, dependencies = {}) {
       if (!remoteTaskId) throw new WorkerFailure('CLOUD_INVALID_RESPONSE', '官方服务未返回任务标识。')
       await checkpoint({ phase: 'submitted', remoteTaskId })
     },
-  })
+  }
+  const result = job.cloudService
+    ? await api.executeCloudGeneration(job.cloudService, input, options, dependencies.requestCloudJson || requestCloudJson)
+    : await api.executeOfficialGeneration(input, options)
   if (job.modality === 'text') {
     if (typeof result.text !== 'string' || !result.text.trim()) throw new WorkerFailure('CLOUD_INVALID_RESPONSE', '官方模型没有返回文本。')
     return { outputPath: await writeTextOutput(job.outputDirectory, job.taskId, result.text) }

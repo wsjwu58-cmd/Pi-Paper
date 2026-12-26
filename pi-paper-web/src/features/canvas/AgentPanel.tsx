@@ -10,6 +10,7 @@ import {
   BookOpen,
   History,
   BarChart3,
+  Folder,
   Square,
   SquarePlus,
   Plus,
@@ -23,7 +24,7 @@ import { api, ApiError, authedFetch } from '@/lib/api'
 import { parseJsonPreserveIds } from '@/lib/ids'
 import { useAuth } from '@/lib/auth'
 import type { MemoryView, ModelInfo, SkillView } from '@/lib/types'
-import type { DesktopAgentRoleOption, DesktopMemoryScope } from '@/desktop/desktop-bridge'
+import type { AgentThinkingLevel, DesktopAgentModel, DesktopAgentRoleOption, DesktopMemoryScope } from '@/desktop/desktop-bridge'
 import { SkillsPanel } from './SkillsPanel'
 import { AgentEmptyState } from './AgentEmptyState'
 import { ModelPicker } from '@/components/ui/ModelPicker'
@@ -53,6 +54,8 @@ import {
   type AgentEventEnvelope,
   type AgentEventState,
 } from './agentEventEnvelope'
+import { AgentComposerCorner, AgentComposerTrim } from './AgentComposerTrim'
+import { AgentComposerToolbar } from './AgentComposerToolbar'
 import { AgentComposerBar } from './AgentComposerBar'
 import { AgentNodeReferenceCards } from './AgentNodeReferenceCards'
 import {
@@ -119,7 +122,9 @@ export interface AgentPanelDesktopAdapter {
   creating: boolean
   configured: boolean
   modelLabel: string
-  modelOptions?: ModelInfo[]
+  modelOptions?: DesktopAgentModel[]
+  thinkingLevel?: AgentThinkingLevel
+  onSelectThinkingLevel?: (level?: AgentThinkingLevel) => void
   selectedModelId?: string
   providerNames?: Record<string, string>
   onSelectModel?: (modelId: string) => Promise<void> | void
@@ -1422,13 +1427,18 @@ function WebAgentPanel({
 
           <div className="shrink-0">
             <form
-              className="shrink-0 px-3 pb-3 pt-0"
+              className={desktop ? 'vp-agent-composer' : 'shrink-0 px-3 pb-3 pt-0'}
               onSubmit={(e) => {
                 e.preventDefault()
                 if (!panelBusy) void send()
               }}
             >
-              <div className="relative rounded-lg border border-[var(--canvas-border)] bg-[color-mix(in_srgb,var(--canvas-surface)_88%,var(--canvas-surface-muted))] shadow-[0_8px_24px_rgba(15,23,42,0.08)] transition-colors focus-within:border-[var(--canvas-border-strong)] focus-within:ring-1 focus-within:ring-[var(--canvas-border)]">
+              {desktop && <AgentComposerTrim />}
+              {desktop && <div className="vp-agent-scope">
+                <Folder size={14} /><span className="truncate">{canvas?.canvas.name || uiText('当前画布')}</span>
+              </div>}
+              <div className={desktop ? 'vp-agent-input' : 'relative rounded-lg border border-[var(--canvas-border)] bg-[color-mix(in_srgb,var(--canvas-surface)_88%,var(--canvas-surface-muted))] shadow-[0_8px_24px_rgba(15,23,42,0.08)] transition-colors focus-within:border-[var(--canvas-border-strong)] focus-within:ring-1 focus-within:ring-[var(--canvas-border)]'}>
+                {desktop && <><AgentComposerCorner start /><AgentComposerCorner /></>}
                 <AgentComposerBar
                   refs={composerRefs}
                   nodes={canvasNodes}
@@ -1451,146 +1461,69 @@ function WebAgentPanel({
                     }}
                   />
                 )}
-                <textarea
-                  value={panelDraft}
-                  onChange={(e) => setPanelDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey) {
-                      e.preventDefault()
-                      if (!panelBusy) void send()
-                    }
-                  }}
-                  rows={3}
-                  placeholder={
-                    hasPendingConfirmation
-                      ? uiText("可先编辑下一步需求；请先处理上方待确认操作")
-                      : uiText("描述创意或需求，@ 引用参考，/ 选择 Skill")
-                  }
-                  disabled={panelBusy || desktopSessionArchived}
-                  className={cn(
-                    'block min-h-[72px] w-full resize-none bg-transparent px-3 pt-3 text-[13px] leading-relaxed text-[var(--canvas-text)] outline-none placeholder:text-[var(--canvas-muted-soft)] disabled:opacity-60',
-                    desktop ? 'pb-2' : 'pb-12',
+                <div className={desktop ? 'vp-agent-entry' : undefined}>
+                  {desktop && !panelDraft && !hasPendingConfirmation && (
+                    <div aria-hidden className="vp-agent-placeholder">
+                      {uiText('描述创意或需求，')}<kbd>@</kbd>{uiText('引用参考，')}<kbd>/</kbd>{uiText('选择 Skill')}
+                    </div>
                   )}
-                />
-                <div
-                  data-testid={desktop ? 'desktop-agent-composer-footer' : undefined}
-                  className={desktop
-                    ? 'relative z-10 flex min-w-0 flex-col gap-1.5 px-2 pb-2'
-                    : 'absolute bottom-2 left-2 right-2 z-10 flex min-w-0 items-center gap-1.5'}
-                >
-                  <div className={desktop ? 'flex min-w-0 items-center gap-1.5' : 'contents'}>
-                  <div className={desktop ? 'min-w-[66px] flex-1' : 'min-w-0 flex-1'}>
-                    <div className="flex min-w-0 items-center gap-0.5">
-                      <button
-                        type="button"
-                        data-agent-composer-control={desktop ? 'skill' : undefined}
-                        aria-label={uiText("添加 Skill")}
-                        title={uiText("添加 Skill")}
+                  <textarea
+                    value={panelDraft}
+                    onChange={e => setPanelDraft(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                        e.preventDefault()
+                        if (!panelBusy) void send()
+                      }
+                    }}
+                    rows={desktop ? 2 : 3}
+                    aria-label={uiText('描述创意或需求，@ 引用参考，/ 选择 Skill')}
+                    placeholder={hasPendingConfirmation
+                      ? uiText('可先编辑下一步需求；请先处理上方待确认操作')
+                      : uiText('描述创意或需求，@ 引用参考，/ 选择 Skill')}
+                    disabled={panelBusy || desktopSessionArchived}
+                    className={desktop
+                      ? 'vp-agent-textarea'
+                      : 'block min-h-[72px] w-full resize-none bg-transparent px-3 pb-12 pt-3 text-[13px] leading-relaxed text-[var(--canvas-text)] outline-none placeholder:text-[var(--canvas-muted-soft)] disabled:opacity-60'}
+                  />
+                </div>
+                {desktop ? (
+                  <AgentComposerToolbar adapter={desktopAdapter} session={desktopSession} nodes={canvasNodes}
+                    open={open} references={composerRefs}
+                    onToggleNode={id => {
+                      if (composerRefs.some(ref => ref.kind === 'node' && ref.id === id)) {
+                        setComposerRefs(previous => previous.filter(ref => ref.kind !== 'node' || ref.id !== id))
+                      } else pinNodesByIds([id])
+                    }}
+                    onShow={setTab} onConfigure={openConfiguration}
+                    canSend={Boolean(panelDraft.trim() && !hasPendingConfirmation && desktopAdapter.configured)} />
+                ) : (
+                  <div className="absolute bottom-2 left-2 right-2 z-10 flex min-w-0 items-center gap-1.5">
+                    <div className="flex min-w-0 flex-1 items-center gap-0.5">
+                      <button type="button" aria-label={uiText('添加 Skill')} title={uiText('添加 Skill')}
                         onClick={() => setTab('skills')}
-                        className="relative flex size-8 shrink-0 items-center justify-center rounded-lg text-[var(--canvas-muted)] transition-colors hover:bg-[var(--canvas-hover)] hover:text-[var(--canvas-text)]"
-                      >
-                        <Puzzle size={16} strokeWidth={2} className="size-4" />
+                        className="flex size-8 shrink-0 items-center justify-center rounded-lg text-[var(--canvas-muted)] hover:bg-[var(--canvas-hover)]">
+                        <Puzzle size={16} />
                       </button>
-                      <button
-                        type="button"
-                        data-agent-composer-control={desktop ? 'preferences' : undefined}
-                        aria-label={uiText("生成偏好")}
-                        title={uiText("生成偏好")}
+                      <button type="button" aria-label={uiText('生成偏好')} title={uiText('生成偏好')}
                         onClick={() => setTab('pref')}
-                        className={cn('relative flex size-8 items-center justify-center rounded-lg text-[var(--canvas-muted)] transition-colors hover:bg-[var(--canvas-hover)] hover:text-[var(--canvas-text)]', desktop && 'shrink-0')}
-                      >
-                        <SlidersHorizontal size={16} strokeWidth={2} className="size-4" />
+                        className="flex size-8 items-center justify-center rounded-lg text-[var(--canvas-muted)] hover:bg-[var(--canvas-hover)]">
+                        <SlidersHorizontal size={16} />
                       </button>
                     </div>
+                    <ModelPicker composer className="min-w-0 shrink" value={agentModel} onChange={onAgentModelChange}
+                      models={textModels.length ? textModels : [{
+                        name: agentModel, displayName: agentModel, enabled: true, basePrice: 0, modelType: 'text', id: agentModel,
+                      }]} />
+                    {panelBusy ? <button type="button" aria-label={uiText('停止')} onClick={stop}
+                      className="inline-flex size-7 items-center justify-center rounded-lg bg-[var(--canvas-active)] text-[var(--canvas-active-text)]">
+                      <Square size={12} />
+                    </button> : <button type="submit" aria-label={uiText('发送')} disabled={!panelDraft.trim() || hasPendingConfirmation}
+                      className="inline-flex size-7 items-center justify-center rounded-lg bg-[var(--canvas-active)] text-[var(--canvas-active-text)] transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:bg-[var(--canvas-surface-muted)] disabled:text-[var(--canvas-muted-soft)]">
+                      <Send size={14} />
+                    </button>}
                   </div>
-                  {desktop && desktopAdapter?.onSelectMode && (
-                    <select
-                      data-agent-composer-control="mode"
-                      aria-label={uiText("会话模式")}
-                      value={desktopSession?.mode ?? 'standard'}
-                      disabled={desktopAdapter.creating || desktopSessionArchived}
-                      onChange={(event) => { void desktopAdapter.onSelectMode?.(event.target.value as 'standard' | 'creator') }}
-                      className="min-w-0 max-w-[76px] shrink rounded-lg bg-transparent px-1 py-1 text-[11px] font-semibold text-[var(--canvas-muted)]"
-                    >
-                      <option value="standard">{uiText("普通")}</option>
-                      <option value="creator">{uiText("创造")}</option>
-                    </select>
-                  )}
-                  {desktop && desktopAdapter?.onSelectRole && (
-                    <select data-agent-composer-control="role" aria-label={uiText('会话角色')} value={desktopAdapter.selectedRoleKey ?? ''}
-                      disabled={desktopAdapter.creating || desktopAdapter.sending || desktopSessionArchived}
-                      onChange={(event) => { void desktopAdapter.onSelectRole?.(event.target.value) }}
-                      className="min-w-0 max-w-[100px] shrink rounded-lg bg-transparent px-1 py-1 text-[11px] font-semibold text-[var(--canvas-muted)]">
-                      <option value="">{uiText('通用角色')}</option>
-                      {desktopAdapter.selectedRoleKey && !desktopAdapter.roleOptions?.some((role) => `${role.binding.packageId}/${role.binding.componentId}/${role.binding.digest}` === desktopAdapter.selectedRoleKey) && <option value={desktopAdapter.selectedRoleKey}>{uiText('已选角色不可用')}</option>}
-                      {desktopAdapter.roleOptions?.map((role) => <option key={`${role.binding.packageId}/${role.binding.componentId}/${role.binding.digest}`} value={`${role.binding.packageId}/${role.binding.componentId}/${role.binding.digest}`}>{uiText(role.name)}</option>)}
-                    </select>
-                  )}
-                  </div>
-                  <div className={desktop ? 'flex min-w-0 items-center gap-1.5' : 'contents'}>
-                  <div data-agent-composer-control={desktop ? 'model' : undefined} className={desktop ? 'min-w-0 flex-1' : 'min-w-0 shrink'}>
-                    {desktop ? (
-                      <ModelPicker
-                        composer
-                        models={desktopAdapter?.modelOptions ?? []}
-                        value={desktopAdapter?.configured ? desktopAdapter.selectedModelId ?? '' : ''}
-                        placeholder={desktopAdapter?.modelLabel || uiText("选择 Agent 模型")}
-                        onChange={(modelId) => { void desktopAdapter?.onSelectModel?.(modelId) }}
-                        desktopProviderNames={desktopAdapter?.providerNames}
-                        onConfigureModels={openConfiguration}
-                      />
-                    ) : (
-                      <ModelPicker
-                        composer
-                        models={
-                          textModels.length
-                            ? textModels
-                            : [
-                                {
-                                  name: agentModel,
-                                  displayName: agentModel,
-                                  enabled: true,
-                                  basePrice: 0,
-                                  modelType: 'text',
-                                  id: agentModel,
-                                } as ModelInfo,
-                              ]
-                        }
-                        value={agentModel}
-                        onChange={onAgentModelChange}
-                      />
-                    )}
-                  </div>
-                  {panelBusy && desktopAdapter?.onStop ? (
-                    <button
-                      type="button"
-                      data-agent-composer-control={desktop ? 'stop' : undefined}
-                      onClick={stop}
-                      title={uiText("停止")}
-                      aria-label={uiText("停止")}
-                      className={cn('inline-flex size-7 items-center justify-center rounded-lg bg-[var(--canvas-active)] text-[var(--canvas-active-text)] transition-colors', desktop && 'shrink-0')}
-                    >
-                      <Square size={12} strokeWidth={2.5} />
-                    </button>
-                  ) : !panelBusy ? (
-                    <button
-                      type="submit"
-                      data-agent-composer-control={desktop ? 'send' : undefined}
-                      disabled={!panelDraft.trim() || hasPendingConfirmation || (desktop && (!desktopAdapter?.configured || desktopAdapter?.creating || desktopSessionArchived))}
-                      aria-label={uiText("发送")}
-                      className={cn(
-                        'inline-flex size-7 items-center justify-center rounded-lg transition-colors',
-                        desktop && 'shrink-0',
-                        panelDraft.trim() && !hasPendingConfirmation && (!desktop || desktopAdapter?.configured)
-                          ? 'bg-[var(--canvas-active)] text-[var(--canvas-active-text)] hover:opacity-90'
-                          : 'cursor-not-allowed bg-[var(--canvas-surface-muted)] text-[var(--canvas-muted-soft)]',
-                      )}
-                    >
-                      <Send size={14} strokeWidth={2} className="size-3.5" />
-                    </button>
-                  ) : null}
-                  </div>
-                </div>
+                )}
               </div>
             </form>
           </div>

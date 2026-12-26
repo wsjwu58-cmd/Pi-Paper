@@ -202,9 +202,18 @@ export interface DesktopProviderConfiguration {
   models: DesktopProviderModel[]
 }
 
+export type AgentThinkingLevel = 'low' | 'medium' | 'high' | 'xhigh'
+export interface DesktopAgentModel extends DesktopProviderModel {
+  contextWindow?: number
+  contextMetadataStatus?: 'verified' | 'application-budget'
+  maxTokens?: number
+  maxTokensMetadataStatus?: 'verified' | 'application-cap'
+  thinkingLevels?: AgentThinkingLevel[]
+}
+
 export interface DesktopAgentModelCatalog {
   /** Only configured, enabled, implemented text models with tool calling. */
-  models: DesktopProviderModel[]
+  models: DesktopAgentModel[]
   providerNames: Record<string, string>
   defaultModelId: string | null
 }
@@ -918,6 +927,7 @@ export interface DesktopStartAgentRunInput {
   content: string
   selectedNodeIds?: string[]
   selectedSkillId?: string
+  thinkingLevel?: AgentThinkingLevel
   modelId?: string
   idempotencyKey: string
 }
@@ -1229,6 +1239,7 @@ export interface DesktopExtensionList {
     tools: Array<{ extensionId: string; name: string }>
     hooks: Array<{ extensionId: string; event: string }>
     mediaProcessors: RegisteredExtensionCommand[]
+    cloudProviders?: RegisteredExtensionCommand[]
     mediaProviders: Array<RegisteredExtensionCommand & { kinds: Array<'image' | 'video' | 'audio'> }>
   }
 }

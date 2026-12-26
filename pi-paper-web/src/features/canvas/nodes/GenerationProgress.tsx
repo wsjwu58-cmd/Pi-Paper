@@ -1,14 +1,21 @@
 import { t as uiText, useUiLanguage } from '@/lib/i18n'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AudioLines, Clapperboard, Image as ImageIcon, Type, Video } from 'lucide-react'
+import { Clapperboard } from 'lucide-react'
 import type { GenerationModality, GenerationProgressInput } from './generation-progress'
 import { formatElapsedSeconds, getElapsedSeconds } from './generation-progress'
+import {
+  AudioNodeIcon,
+  ImageNodeIcon,
+  TextNodeIcon,
+  VideoNodeIcon,
+  type NodeIconComponent,
+} from './NodeTypeIcons'
 
-const modalityMeta: Record<GenerationModality, { label: string; Icon: typeof ImageIcon }> = {
-  text: { label: '文本生成', Icon: Type },
-  image: { label: '图片生成', Icon: ImageIcon },
-  video: { label: '视频生成', Icon: Video },
-  audio: { label: '音频生成', Icon: AudioLines },
+const modalityMeta: Record<GenerationModality, { label: string; Icon: NodeIconComponent }> = {
+  text: { label: '文本生成', Icon: TextNodeIcon },
+  image: { label: '图片生成', Icon: ImageNodeIcon },
+  video: { label: '视频生成', Icon: VideoNodeIcon },
+  audio: { label: '音频生成', Icon: AudioNodeIcon },
   compose: { label: '视频合成', Icon: Clapperboard },
 }
 

@@ -185,7 +185,8 @@ async function main() {
     await capture('01-agent-welcome.png')
     setStage('composer-hit-targets')
     const hitExpression = `(() => {
-      const selectors = ['button[aria-label="添加 Skill"]', 'button[aria-label="生成偏好"]', 'select[aria-label="会话模式"]', 'select[aria-label="会话角色"]', 'button[aria-label="选择 Agent 思考模型"]', 'button[aria-label="发送"]'];
+      const selectors = ['会话模式', '添加参考', '对话设置', '用量', '选择 Agent 思考模型', '系统听写', '发送']
+        .map(label => '.vp-agent-tools > button[aria-label="' + label + '"]');
       const panel = document.querySelector('.vp-agent-motion [role=separator][aria-orientation=vertical]')?.parentElement;
       return { panelWidth: panel?.getBoundingClientRect().width, items: selectors.map(selector => {
         const el = document.querySelector(selector); if (!el) return { selector, missing: true };
@@ -260,14 +261,23 @@ async function main() {
       report.checks.headerHitTargets[String(width)].pointerSettingsAndCloseWorked = true
       console.log(`header-reopen-${width}`)
     }
+    async function openModelList() {
+      await clickAt(cdp, 'button[aria-label="选择 Agent 思考模型"]')
+      await until(cdp, "Boolean(document.querySelector('.vp-composer-menu[data-open=true] :is(.vp-model-choices, .vp-model-current)'))")
+      if (await cdp.evaluate("Boolean(document.querySelector('.vp-model-current'))")) await clickAt(cdp, '.vp-model-current')
+      await until(cdp, "document.querySelector('.vp-composer-menu[data-open=true] .vp-model-choices')?.innerText.includes('自定义配置')")
+    }
+    async function openPreferences() {
+      await clickAt(cdp, 'button[aria-label="对话设置"]')
+      await clickAt(cdp, '.vp-composer-menu[data-menu=settings] button:last-child')
+    }
     await assertHitTargets(380)
     await exerciseHeader(380)
     await dragTo(300)
     await assertHitTargets(300)
+    await openModelList()
     await clickAt(cdp, 'button[aria-label="选择 Agent 思考模型"]')
-    await until(cdp, "document.querySelector('.vp-soft-popover[data-open=true]')?.innerText.includes('自定义配置')")
-    await clickAt(cdp, 'button[aria-label="选择 Agent 思考模型"]')
-    await clickAt(cdp, 'button[aria-label="生成偏好"]')
+    await openPreferences()
     await until(cdp, "document.body.innerText.includes('偏好设置') && document.body.innerText.includes('配置默认模型与参数')")
     await capture('01c-preferences-300px.png')
     await clickAt(cdp, 'button[title="对话"]')
@@ -276,15 +286,14 @@ async function main() {
     await exerciseHeader(300)
     await dragTo(380)
     setStage('model-selector')
-    await clickAt(cdp, 'button[aria-label="选择 Agent 思考模型"]')
-    await until(cdp, "Boolean(document.querySelector('.vp-soft-popover[data-open=true]')) && document.querySelector('.vp-soft-popover[data-open=true]').innerText.includes('自定义配置')")
-    const modelText = await cdp.evaluate("document.querySelector('.vp-soft-popover[data-open=true]').innerText")
+    await openModelList()
+    const modelText = await cdp.evaluate("document.querySelector('.vp-composer-menu[data-open=true]').innerText")
     assert.ok(!modelText.includes('偏好设置') && !modelText.includes('图片模型'))
-    report.checks.modelSelector = { text: modelText, providerMenu: true, preferencesContentAbsent: true }
+    report.checks.modelSelector = { text: modelText, modelList: true, preferencesContentAbsent: true }
     await capture('02-agent-model-selector.png')
     await clickAt(cdp, 'button[aria-label="选择 Agent 思考模型"]')
     setStage('generation-preferences')
-    await clickAt(cdp, 'button[aria-label="生成偏好"]')
+    await openPreferences()
     await until(cdp, "document.body.innerText.includes('偏好设置') && document.body.innerText.includes('配置默认模型与参数') && ['文本模型','图片模型','视频模型'].every(x => document.body.innerText.includes(x))")
     assert.equal(await cdp.evaluate("Boolean(document.querySelector('.vp-soft-popover[data-open=true]'))"), false)
     assert.equal(await cdp.evaluate("document.body.innerText.includes('Agent 对话默认走 DeepSeek')"), false)
@@ -314,15 +323,13 @@ async function main() {
     await capture('04-only-scene-installed.png')
     await button(cdp, '返回画布')
     await until(cdp, "location.pathname.startsWith('/canvas/') && Boolean(document.querySelector('[data-testid=mcp-canvas-page] .react-flow'))")
-    setStage('canvas-plugin-panel')
-    await button(cdp, '插件组件')
-    await until(cdp, "document.querySelector('aside[aria-label=插件组件]')?.innerText.includes('商品棚拍场景')")
-    const pluginText = await cdp.evaluate("document.querySelector('aside[aria-label=插件组件]').innerText")
-    assert.ok(pluginText.includes('新建导演台') && !pluginText.includes('暂无已启用组件'))
-    assert.ok(!pluginText.includes('商品三分之四机位') && !pluginText.includes('缓慢推近'))
-    report.checks.canvasPanel = { productStageVisible: true, createDirectorAvailable: true, falseEmptyAbsent: true, disabledItemsAbsent: true }
-    await capture('05-canvas-plugin-panel.png')
-    await button(cdp, '新建导演台')
+    setStage('canvas-add-node')
+    assert.equal(await cdp.evaluate("Boolean(document.querySelector('button[title=插件组件]'))"), false)
+    await button(cdp, '添加节点')
+    const directorButton = "document.querySelector('button[title=添加节点]').parentElement.querySelector('button[title=导演台]')"
+    await until(cdp, `Boolean(${directorButton})`)
+    await capture('05-canvas-add-node.png')
+    await cdp.evaluate(directorButton + '.click(); true')
     await until(cdp, `${canvas}.then(c => c.nodes.length === 1 && c.nodes[0].type === 'director')`)
     await until(cdp, "Boolean(document.querySelector('.react-flow__node-director'))")
     await cdp.evaluate("document.querySelector('.react-flow__node-director').click(); true")
@@ -330,6 +337,8 @@ async function main() {
     await until(cdp, `Boolean(${edit})`); await cdp.evaluate(`(${edit}).click(); true`)
     setStage('apply-scene')
     await until(cdp, `Array.from(document.querySelectorAll('button')).some(b => !b.disabled && b.innerText.trim() === ${JSON.stringify(PRODUCT)})`)
+    assert.equal(await cdp.evaluate("Array.from(document.querySelectorAll('button')).some(el => ['商品三分之四机位', '缓慢推近'].includes(el.innerText.trim()))"), false)
+    report.checks.directorMenu = { productStageVisible: true, createDirectorAvailable: true, disabledItemsAbsent: true }
     await button(cdp, PRODUCT)
     await until(cdp, "Array.from(document.querySelectorAll('button')).some(b => b.innerText.trim() === '撤销插件应用')")
     const yaw = "Array.from(document.querySelectorAll('label')).find(l => l.querySelector('span')?.innerText === 'Yaw')?.querySelector('input[type=range]')?.value"
@@ -352,8 +361,7 @@ async function main() {
     const draft = '隔离验收草稿'
     await cdp.evaluate(`(() => { const input = document.querySelector('textarea'); const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; setter.call(input, ${JSON.stringify(draft)}); input.dispatchEvent(new Event('input', { bubbles: true })); return true })()`)
     await until(cdp, `document.querySelector('textarea')?.value === ${JSON.stringify(draft)}`)
-    await clickAt(cdp, 'button[aria-label="选择 Agent 思考模型"]')
-    await until(cdp, "document.querySelector('.vp-soft-popover[data-open=true]')?.innerText.includes('自定义配置')")
+    await openModelList()
     await button(cdp, '自定义配置')
     await until(cdp, "location.pathname === '/settings/providers'")
     await button(cdp, '取消')

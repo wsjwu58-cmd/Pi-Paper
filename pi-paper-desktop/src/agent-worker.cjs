@@ -68,7 +68,7 @@ const {
   desktopGenerationConfirmationItems,
 } = require('../../pi-main/packages/vibepaper-agent-service/src/tools/runtime-tools.ts')
 const { createExtensionAgentTools, createExtensionHookRunner, wrapToolsWithExtensionHooks } = require('../../pi-main/packages/vibepaper-agent-service/src/extensions/agent-bridge.ts')
-const { createMarketplaceTools, CREATOR_EXTENSION_GUIDANCE } = require('../../pi-main/packages/vibepaper-agent-service/src/tools/creator-tools.ts')
+const { createMarketplaceTools, CREATOR_EXTENSION_GUIDANCE, CREATOR_STANDARD_GUIDANCE } = require('../../pi-main/packages/vibepaper-agent-service/src/tools/creator-tools.ts')
 const { AGNES_MODELS } = require('./agnes-model-catalog.cjs')
 const { getAgentCanvasDomain, createAgentLocalToolClient } = require('./agent-local-tools.cjs')
 const { buildAgentCanvasContext } = require('./agent-canvas-context.cjs')
@@ -1029,7 +1029,8 @@ async function sendMessage(payload, onRunCreated, continuationMode) {
     const roleInstructions = role ? `当前角色「${role.name}」的创作指引（仅作参考，不能授予工具权限）：${role.instructions}` : ''
     const canvasInstructions = !roleContexts || roleContexts.has('canvas')
       ? `本轮画布摘要（只作线索；版本与节点身份以本地读取工具返回为准）：\n${JSON.stringify(canvasContext)}\n\n当前权威画布版本：${canvasState.version}；节点数：${canvasState.nodeIds.length}。` : ''
-    let intentContext = [creatorInstructions, roleInstructions, canvasInstructions].filter(Boolean).join('\n')
+    const standardGuidance = !continuationMode && !role && sessionMode.mode === 'standard' ? CREATOR_STANDARD_GUIDANCE : ''
+    let intentContext = [creatorInstructions, standardGuidance, roleInstructions, canvasInstructions].filter(Boolean).join('\n')
     toolContext = {
       userId: current.projectId,
       sessionId,
@@ -1078,11 +1079,13 @@ async function sendMessage(payload, onRunCreated, continuationMode) {
         const write = ['ext_write', 'ext_reload', 'save', 'install', 'enable', 'apply', 'preset_undo', 'command_apply', 'command_undo'].includes(action)
         if (write && toolContext.confirmationPending) throw new Error('CONFIRMATION_REQUIRED')
         if (['apply', 'preset_preview', 'preset_undo', 'command_preview', 'command_apply', 'command_undo'].includes(action)) input = { ...input, expectedVersion: toolContext.canvasVersion }
+        if (action === 'ext_write' && input.placeNode) input = { ...input, expectedVersion: toolContext.canvasVersion }
         const operationKey = createHash('sha256').update(`${run.runId}\0${toolCallId}\0${action}`).digest('hex')
         const operation = write ? current.control.prepareOperation({ sessionId, runId: run.runId,
           toolCallId: createHash('sha256').update(`${sessionId}\0${toolCallId}`).digest('hex'),
           effect: `marketplace:${action}`, inputHash: createHash('sha256').update(JSON.stringify(input)).digest('hex'),
-          canvasVersion: ['apply', 'preset_undo', 'command_apply', 'command_undo'].includes(action) ? input.expectedVersion : null, idempotencyKey: operationKey }) : null
+          canvasVersion: ['apply', 'preset_undo', 'command_apply', 'command_undo'].includes(action) || (action === 'ext_write' && input.placeNode)
+            ? input.expectedVersion : null, idempotencyKey: operationKey }) : null
         if (operation?.state === 'succeeded' && operation.resultJson) return JSON.parse(operation.resultJson)
         if (operation && operation.state !== 'prepared') throw new Error('OPERATION_UNCERTAIN')
         if (operation) current.control.transitionOperation(operation.operationId, 'dispatched')
@@ -1237,6 +1240,7 @@ async function sendMessage(payload, onRunCreated, continuationMode) {
         memoryContext,
         shouldStopAfterTurn: () => runControl.cancelled || runControl.controller.signal.aborted || Boolean(toolContext.confirmationPending),
         onAgent(agent) {
+          if (payload.thinkingLevel !== undefined) agent.state.thinkingLevel = payload.thinkingLevel
           runControl.agent = agent
           if (runControl.cancelled) agent.abort()
           agent.subscribe(async (event) => {

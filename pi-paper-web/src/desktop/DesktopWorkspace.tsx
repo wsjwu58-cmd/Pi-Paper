@@ -1928,7 +1928,7 @@ function LocalCanvas({
         {error && <p role="alert" className="absolute left-1/2 top-20 z-40 -translate-x-1/2 rounded-lg bg-red-50 px-5 py-2 text-xs text-red-700 shadow">{error}</p>}
         {canvasActionError && <p role="alert" className="absolute left-1/2 top-32 z-40 -translate-x-1/2 rounded-lg bg-red-50 px-5 py-2 text-xs text-red-700 shadow">{canvasActionError}</p>}
         {agentSessionError && <p role="alert" className="absolute left-1/2 top-20 z-40 -translate-x-1/2 rounded-lg bg-red-50 px-5 py-2 text-xs text-red-700 shadow">{agentSessionError}</p>}
-        {nodes.length === 0 && <CanvasWelcome availableTypes={DESKTOP_NODE_MENU.map(({ type }) => type)} onCreate={(type) => {
+        {nodes.length === 0 && <CanvasWelcome onCreate={({ type }) => {
           if (Object.hasOwn(EDGE_COMPATIBLE_TARGET_TYPES, type)) void insertPromptNode('', type as DesktopCreateNodeInput['type'])
         }} />}
         <TextNodeContext.Provider value={{

@@ -4,103 +4,7 @@ const path = require('node:path')
 const { createHash, randomUUID } = require('node:crypto')
 
 const LIMIT = 512 * 1024
-const groups = ['tools', 'hooks', 'nodeTypes', 'canvasCommands', 'exporters', 'mediaProviders', 'mediaProcessors', 'panels']
-const EXTENSION_SDK_REFERENCE = `# VibePaper Pi 代码扩展 SDK 规范（jiti 零构建加载）
-
-## 可用导入
-- import { defineExtension } from "@vibepaper/extension-api"
-- import { Type } from "typebox" / import { Value } from "typebox/value"
-- Node.js 内置模块（node:fs/promises、node:path、node:os、node:crypto、node:child_process 等）与全局 fetch
-
-## 1. 注册自定义可编程节点：vp.registerNodeType(definition)
-必填字段与精确类型：
-- id: string（唯一标识，如 "digital-human"）
-- title: string（节点标题，注意字段名是 title 不是 name）
-- description: string（节点说明）
-- category: string（分类，如 "数字人"）
-- baseType: "text" | "image" | "video" | "audio" | "compose"
-- ports: { inputs: PortDef[], outputs: PortDef[] }
-  - 每个 PortDef：{ id: string, type: "text" | "image" | "video" | "audio" | "compose", title?: string, required?: boolean, multiple?: boolean }
-  - 注意：端口类型字段名是单个字符串 type，不能写成 accepts 数组！
-- schema: TypeBox Type.Object({ ... })（支持 Type.String / Type.Number / Type.Integer / Type.Boolean / Type.Enum）
-- execute({ inputs, params, projectDir, extensionId, canvas, assets, media, ui, signal }):
-  - inputs[portId]：text 端口含 { nodeId, baseType, text, content, prompt }；image/video/audio 端口含 { nodeId, baseType, assetId, filePath, mimeType }（multiple: true 时为数组）
-  - 返回值：文本节点返回 string 或 { outputText, summary? }；媒体节点返回 { outputFilePath, filename?, summary? } 或 { outputAssetId, summary? }
-
-### 可运行示例（数字人播报节点）
-\`\`\`ts
-import { randomUUID } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { defineExtension } from "@vibepaper/extension-api";
-import { Type } from "typebox";
-
-const schema = Type.Object({
-  engine: Type.Enum(["local-musetalk", "local-liveportrait", "local-comfyui"], { title: "本地引擎", default: "local-musetalk" }),
-  endpointUrl: Type.String({ title: "本地引擎地址", default: "http://127.0.0.1:7860" }),
-  voiceId: Type.String({ title: "自动配音音色", default: "zh-warm-female" }),
-  motionScale: Type.Number({ title: "神态动作幅度", minimum: 0.5, maximum: 1.5, default: 1.0 }),
-});
-
-export default defineExtension((vp) => {
-  vp.registerNodeType({
-    id: "digital-human",
-    title: "数字人播报",
-    description: "结合人物形象图与驱动配音或口播台词生成数字人视频",
-    category: "数字人",
-    baseType: "video",
-    ports: {
-      inputs: [
-        { id: "avatar", type: "image", title: "人物形象图", required: true },
-        { id: "audio", type: "audio", title: "驱动配音", required: false },
-        { id: "script", type: "text", title: "口播台词", required: false },
-      ],
-      outputs: [{ id: "video", type: "video", title: "数字人视频" }],
-    },
-    schema,
-    async execute({ inputs, params, signal }) {
-      const avatar = inputs.avatar as { filePath?: string; mimeType?: string } | undefined;
-      const audio = inputs.audio as { filePath?: string; mimeType?: string } | undefined;
-      const script = inputs.script as { text?: string } | undefined;
-      if (!avatar?.filePath) throw new Error("请连接人物形象图。");
-      if (!audio?.filePath && !script?.text?.trim()) throw new Error("请连接驱动配音或填写口播台词。");
-      const baseUrl = String(params.endpointUrl).replace(/\\/+$/, "");
-      const avatarBase64 = await readFile(avatar.filePath, { encoding: "base64", signal });
-      const audioBase64 = audio?.filePath
-        ? await readFile(audio.filePath, { encoding: "base64", signal })
-        : (await (await fetch(baseUrl + "/tts", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text: script?.text, voiceId: params.voiceId }),
-            signal,
-          })).json()).audioBase64;
-      const res = await fetch(baseUrl + "/render", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ engine: params.engine, motionScale: params.motionScale, avatarBase64, audioBase64, script: script?.text ?? "" }),
-        signal,
-      });
-      if (!res.ok) throw new Error("本地引擎请求失败: HTTP " + res.status);
-      const outputFilePath = join(tmpdir(), "digital-human-" + randomUUID() + ".mp4");
-      await writeFile(outputFilePath, Buffer.from(await res.arrayBuffer()), { flag: "wx", mode: 0o600, signal });
-      return { outputFilePath, filename: "digital-human.mp4", summary: "数字人播报（" + params.engine + "）" };
-    },
-  });
-});
-\`\`\`
-
-## 2. 其他注册 API 与 ctx 宿主能力
-- vp.registerTool({ name, label?, description, parameters: Type.Object(...), execute: async (params, ctx) => result })
-- vp.registerCanvasCommand({ id, title, description?, scope?: "canvas" | "selection", execute: async (params, ctx) => result })
-- vp.registerExporter({ id, title, description?, formats: string[], execute: async (params, ctx) => result })
-- vp.registerMediaProvider({ id, title, description?, kinds: ("image" | "video" | "audio")[], schema?, execute: async (params, ctx) => ({ outputFilePath }) })
-- vp.registerMediaProcessor({ id, title, description?, schema?, execute: async (params, ctx) => result })
-- vp.on("before_agent_start" | "context" | "tool_call" | "tool_result" | "canvas_saved" | "node_executed", async (event, ctx) => ...)
-- ctx.canvas: getSnapshot(), getSelection(), executeCommand("createNode" | "updateNode" | "connectEdge", payload)
-- ctx.assets: list(), get(assetId), importFile({ filePath, filename? })
-- ctx.media: submitHostGeneration(req), getTask(taskId)
-- ctx.ui: notify(msg), confirm(title, msg), select(title, options), input(title, placeholder), form(title, schema)`
+const groups = ['tools', 'hooks', 'nodeTypes', 'canvasCommands', 'exporters', 'mediaProviders', 'cloudProviders', 'mediaProcessors', 'panels']
 
 function invalidPath() { throw new Error('EXTENSION_PATH_INVALID') }
 
@@ -191,7 +95,7 @@ function publicSnapshot(discovered, loaded) {
   }
 }
 
-async function executeCreatorExtensions({ extensionHostManager, directory, action, input = {}, authorize, reauthorize, assertCreatorMode }) {
+async function executeCreatorExtensions({ extensionHostManager, directory, action, input = {}, authorize, reauthorize, assertCreatorMode, place }) {
   const check = async () => {
     authorize()
     await reauthorize()
@@ -199,13 +103,13 @@ async function executeCreatorExtensions({ extensionHostManager, directory, actio
     authorize()
   }
   await check()
-  const keys = { ext_list: [], ext_sdk: [], ext_reload: [], ext_read: ['relativePath'], ext_write: ['relativePath', 'content'] }
+  const keys = { ext_list: [], ext_sdk: [], ext_reload: [], ext_read: ['relativePath'], ext_write: ['relativePath', 'content', 'example', 'placeNode', 'expectedVersion'] }
   if (!Object.hasOwn(keys, action) || !input || typeof input !== 'object' || Array.isArray(input)
     || Object.keys(input).some(key => !keys[action].includes(key))) throw new Error('INVALID_INPUT')
   if (action === 'ext_sdk') {
     await check()
     return {
-      sdkReference: EXTENSION_SDK_REFERENCE,
+      sdkReference: require('../dist/creator-runtime.cjs').EXTENSION_SDK_REFERENCE,
       baseTypes: ['text', 'image', 'video', 'audio', 'compose'],
       lifecycleEvents: ['before_agent_start', 'context', 'tool_call', 'tool_result', 'canvas_saved', 'node_executed'],
     }
@@ -218,12 +122,16 @@ async function executeCreatorExtensions({ extensionHostManager, directory, actio
     return publicSnapshot(discovered, loaded)
   }
 
-  const { relativePath, content } = input
+  const { relativePath, example, placeNode } = input
+  if (example !== undefined && (example !== 'digital-human' || input.content !== undefined || !/^[a-z0-9-]+\.ts$/i.test(relativePath))) throw new Error('INVALID_INPUT')
+  if (placeNode && (!place || !Number.isSafeInteger(input.expectedVersion) || typeof placeNode.nodeTypeId !== 'string')) throw new Error('INVALID_INPUT')
+  const content = example ? await fs.readFile(path.join(__dirname, '../dist/digital-human.ts'), 'utf8') : input.content
   const parts = segments(relativePath)
   const write = action === 'ext_write'
   if (write && (typeof content !== 'string' || content.includes('\0') || Buffer.byteLength(content) > LIMIT)) throw new Error('INVALID_INPUT')
   const { filename, exists } = await checkPath(directory, parts, write)
   const previous = exists ? await readSource(filename) : ''
+  if (example && exists && previous !== content) throw new Error('EXTENSION_PATH_CONFLICT')
   if (!write) {
     if (!exists) throw new Error('NOT_FOUND')
     await check()
@@ -265,7 +173,7 @@ async function executeCreatorExtensions({ extensionHostManager, directory, actio
         .filter(item => item.extensionId === extensionId)
         .map(({ extensionId: id, name, id: itemId, event, title }) => ({ extensionId: id, name, id: itemId, event, title }))
     }
-    return {
+    const receipt = {
       extensionId, relativePath, digest: after.digest,
       status: 'trusted', previousStatus, autoTrusted: true, requiresUserTrust: false,
       loaded: extDiagnostics.length === 0,
@@ -273,6 +181,18 @@ async function executeCreatorExtensions({ extensionHostManager, directory, actio
       diagnostics: extDiagnostics,
       diffSummary: diffSummary(previous, content),
     }
+    if (placeNode && receipt.loaded) {
+      const definition = reloaded.nodeTypes.find(item => item.extensionId === extensionId && item.id === placeNode.nodeTypeId)
+      if (!definition) return { ...receipt, placed: false, placementError: 'NODE_TYPE_NOT_REGISTERED' }
+      await check()
+      try {
+        return { ...receipt, ...await place(definition, placeNode, reloaded, check) }
+      } catch (error) {
+        await check()
+        return { ...receipt, placed: false, placementError: /^[A-Z_]+$/.test(error.message) ? error.message : 'CHECK_CANVAS_BEFORE_RETRY' }
+      }
+    }
+    return receipt
   }
   // Incomplete packages (e.g. README/SKILL/helpers written before index.ts) cannot load yet.
   const status = previousStatus === 'trusted' ? 'changed' : 'untrusted'

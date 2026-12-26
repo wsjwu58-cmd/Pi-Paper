@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, Box, Check, ChevronRight, Download, FileInput, Layers3, PackageOpen, Puzzle, Search, Sparkles, WandSparkles } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Box, Check, ChevronRight, Download, FileInput, Layers3, PackageOpen, Puzzle, RefreshCw, Search, Sparkles, WandSparkles } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
-import { ConfirmDialog } from '@/components/ui/Modal'
+import { ConfirmDialog, Modal } from '@/components/ui/Modal'
 import { Spinner } from '@/components/ui/Spinner'
 import type { DesktopProject, MarketplacePackage } from '@/desktop/desktop-bridge'
 import { t as uiText, useUiLanguage } from '@/lib/i18n'
@@ -11,7 +11,7 @@ import { OnlineCatalog, catalogText } from './OnlineCatalog'
 import { PresetPreferences } from './PresetPreferences'
 import { LocalMcpConnectorPanel } from './LocalMcpConnectorPanel'
 import { McpClientConnectPanel } from './McpClientConnectPanel'
-import { CodeExtensions } from './CodeExtensions'
+import { extensionEntries, filterExtensions, ExtensionDetails, useMarketplaceExtensions } from './CodeExtensions'
 import { NodeDefinitionEditor } from './NodeDefinitionEditor'
 import { ModelCapabilityPreview } from './ModelCapabilityPreview'
 import { basicNodeCatalog } from '@/features/canvas/nodeDefinitionCatalog'
@@ -140,7 +140,12 @@ export function MarketplacePage() {
   const [packages, setPackages] = useState<MarketplacePackage[]>([])
   const [loading, setLoading] = useState(true)
   const [loadFailed, setLoadFailed] = useState(false)
-  const [busy, setBusy] = useState(false)
+  const [saving, setBusy] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
+  const [globalImport, setGlobalImport] = useState(false)
+  const [extensionId, setExtensionId] = useState<string | null>(null)
+  const extensions = useMarketplaceExtensions(project?.projectId, !loading && !loadFailed)
+  const busy = saving || extensions.busy
   const [notice, setNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(null)
   const [filter, setFilter] = useState<Category>('all')
   const [keyword, setKeyword] = useState('')
@@ -188,9 +193,14 @@ export function MarketplacePage() {
   }
 
   const visible = useMemo(() => filterMarketplacePackages(packages, filter, keyword), [packages, filter, keyword, language])
+  const entries = useMemo(() => extensionEntries(extensions.data), [extensions.data, language])
+  const visibleExtensions = filterExtensions(entries, filter, keyword)
+  const extension = entries.find(entry => entry.extensionId === extensionId)
+  const visibleCount = visible.length + visibleExtensions.length
+  const catalogErrors = extensions.data?.diagnostics.filter(issue => !entries.some(entry => entry.extensionId === issue.extensionId))
   const detail = packages.find((item) => item.id === detailId) ?? null
   const updateBlocked = Boolean(detail?.updateAvailable && detail.components.some((component) => component.updateConflict))
-  const installedCount = packages.reduce((count, item) => count + item.components.filter((component) => component.installed).length, 0)
+  const installedCount = entries.length + packages.reduce((count, item) => count + item.components.filter((component) => component.installed).length, 0)
 
   const run = async (action: () => Promise<boolean | void>, success: string) => {
     if (busy) return
@@ -228,12 +238,12 @@ export function MarketplacePage() {
     void run(async () => {
       await getMarketplace().install(project.projectId, detail.id, selected)
       setSelected([])
-    }, uiText('组件已安装并启用。可在画布的「插件组件」或 Agent 技能面板中使用。'))
+    }, uiText('组件已安装并启用。返回画布即可使用。'))
   }
   const setEnabled = (component: MarketplaceComponent, enabled: boolean) => {
     if (!project || !detail) return
     void run(async () => { await getMarketplace().setEnabled(project.projectId, detail.id, component.id, enabled) },
-      enabled ? uiText('组件已启用。可在画布的「插件组件」或 Agent 技能面板中使用。') : uiText('组件已停用。'))
+      enabled ? uiText('组件已启用。返回画布即可使用。') : uiText('组件已停用。'))
   }
   const remove = (component: MarketplaceComponent) => {
     if (!project || !detail) return
@@ -261,7 +271,7 @@ export function MarketplacePage() {
           <h1 className="text-[28px] font-bold tracking-tight">{detail ? uiText(detail.name) : uiText('插件市场')}</h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-[#69768a]">{detail ? uiText(detail.description) : uiText('发现并安装适合当前项目的创作组件，让常用工作流随手可用。')}</p>
         </div>
-        <div className="flex gap-2">{project && !detail && <Button variant="ghost" disabled={busy} onClick={() => setCreatingNode(true)}>{uiText('创建节点')}</Button>}<Button variant="ghost" className="shrink-0" leftIcon={<FileInput size={16} />} disabled={busy} onClick={importPackage}>{uiText('导入本地包')}</Button></div>
+        <div className="flex gap-2">{project && !detail && <Button variant="ghost" disabled={busy} onClick={() => setCreatingNode(true)}>{uiText('创建节点')}</Button>}<Button variant="ghost" className="shrink-0" leftIcon={<FileInput size={16} />} disabled={busy} onClick={() => extensions.service ? setImportOpen(true) : importPackage()}>{uiText('导入本地包')}</Button></div>
       </div>
 
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e2e9f3] bg-white px-5 py-4">
@@ -276,7 +286,31 @@ export function MarketplacePage() {
         {project && <button type="button" onClick={() => navigate(`/canvas/${encodeURIComponent(project.canvasId)}`)} className="inline-flex items-center gap-1 text-sm font-semibold text-[#315a96] hover:text-[#173f85]">{uiText('返回画布')}<ArrowRight size={15} /></button>}
       </div>
 
-      {!loading && !detail && window.vibepaperDesktop?.extensions && <CodeExtensions projectId={project?.projectId} />}
+      <Modal open={importOpen} onClose={() => setImportOpen(false)} title={uiText('导入本地包')}>
+        <div className="space-y-4">
+          <Button className="w-full" variant="ghost" disabled={busy} onClick={() => { setImportOpen(false); importPackage() }}>{uiText('导入插件包 (.json)')}</Button>
+          <div className="space-y-3 border-t border-black/10 pt-4">
+            {project && <label className="flex items-center justify-between text-sm">{uiText('导入范围')}
+              <select className="rounded-lg border p-2" value={globalImport ? 'global' : 'project'} onChange={event => setGlobalImport(event.target.value === 'global')}>
+                <option value="project">{uiText('本项目')}</option><option value="global">{uiText('全局')}</option>
+              </select>
+            </label>}
+            <Button className="w-full" variant="ghost" disabled={busy} onClick={() => {
+              setImportOpen(false)
+              setFilter('all')
+              setKeyword('')
+              setDetailId(null)
+              void extensions.run(() => extensions.service!.importLocal(project?.projectId, !project || globalImport ? 'global' : 'project'))
+            }}>{uiText('导入代码扩展 (.ts / 目录)')}</Button>
+          </div>
+        </div>
+      </Modal>
+      <Modal open={!!extension} onClose={() => setExtensionId(null)} title={extension?.name} size="lg">
+        {extension && <ExtensionDetails entry={extension} busy={busy}
+          trust={(id, digest) => void extensions.run(() => extensions.service!.trust(project?.projectId, id, digest))}
+          revoke={id => void extensions.run(() => extensions.service!.revoke(project?.projectId, id))} />}
+        {extensions.error && <p role="alert" className="mt-3 text-sm text-red-700">{extensions.error}</p>}
+      </Modal>
 
       {creatingNode && project && !detail && <NodeDefinitionEditor projectId={project.projectId} onClose={() => setCreatingNode(false)} onSaved={async (item) => { await refresh(); setCreatingNode(false); setDetailId(item.id); setSelected([]); setNotice({ tone: 'success', text: uiText('节点定义已保存。选择组件安装并启用后可在画布新建。') }) }} />}
 
@@ -347,9 +381,26 @@ export function MarketplacePage() {
             </div>
             <label className="flex h-10 w-full items-center gap-2 rounded-xl border border-[#e2e9f3] bg-white px-3 text-[#95a0b1] sm:w-64"><Search size={16} /><input value={keyword} onChange={(event) => setKeyword(event.target.value)} placeholder={uiText('搜索插件和组件')} aria-label={uiText('搜索插件和组件')} className="min-w-0 flex-1 bg-transparent text-sm text-[#24334a] outline-none placeholder:text-[#a4adbb]" /></label>
           </div>
-          {filter === 'node' && <div className="mb-5 rounded-2xl border border-[#e2e9f3] bg-white p-5 text-sm text-[#69768a]"><strong>{uiText('基础节点')}</strong><p className="mt-1 text-xs">{uiText('选择本项目新建菜单中的基础节点；已有节点仍可编辑。')}</p><div className="mt-3 flex flex-wrap gap-3">{basicNodeCatalog(hiddenBasicNodes).map((node) => <label key={node.type} className="inline-flex items-center gap-1.5"><input type="checkbox" aria-label={uiText('新建菜单显示{0}', { 0: uiText(node.label) })} checked={node.visible} disabled={!project || busy} onChange={(event) => setBasicVisibility(node.type, event.target.checked)} />{uiText(node.label)}</label>)}</div><p className="mt-2 text-xs">{uiText('自定义节点安装启用后出现在本项目菜单。')}</p></div>}
-          <div className="mb-4 flex items-center justify-between text-sm text-[#8995a7]"><span>{uiText('共 {0} 个插件包', { 0: visible.length })}</span>{project && <span>{uiText('当前项目已安装 {0} 个组件', { 0: installedCount })}</span>}</div>
-          {visible.length ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{visible.map((item) => <PackageCard key={item.id} item={item} onOpen={() => openDetail(item)} />)}</div> : <div className="rounded-2xl border border-dashed border-[#d8e0eb] bg-white py-16 text-center text-[#8490a3]"><PackageOpen size={30} className="mx-auto mb-3" /><p className="font-semibold text-[#59677c]">{uiText('没有找到匹配的插件包')}</p><p className="mt-1 text-sm">{uiText('试试其他分类或搜索词，也可以导入本地包。')}</p></div>}
+          {filter === 'node' && <div className="mb-5 rounded-2xl border border-[#e2e9f3] bg-white p-5 text-sm text-[#69768a]"><strong>{uiText('基础节点')}</strong><p className="mt-1 text-xs">{uiText('选择本项目新建菜单中的基础节点；已有节点仍可编辑。')}</p><div className="mt-3 flex flex-wrap gap-3">{basicNodeCatalog(hiddenBasicNodes).map((node) => <label key={node.type} className="inline-flex items-center gap-1.5"><input type="checkbox" aria-label={uiText('新建菜单显示{0}', { 0: uiText(node.label) })} checked={node.visible} disabled={!project || busy} onChange={(event) => setBasicVisibility(node.type, event.target.checked)} />{uiText(node.label)}</label>)}</div><p className="mt-2 text-xs">{uiText('启用后可在画布的「添加节点」中直接选择。')}</p></div>}
+          <div className="mb-4 flex items-center justify-between gap-2 text-sm text-[#8995a7]">
+            <span>{uiText('共 {0} 个插件包', { 0: visibleCount })}</span>
+            <div className="flex items-center gap-3">
+              {project && <span>{uiText('当前项目已安装 {0} 个组件', { 0: installedCount })}</span>}
+              {extensions.service && <button type="button" className="rounded-lg p-1.5 hover:bg-[#e9eef7]" disabled={busy}
+                title={uiText('热重载')} aria-label={uiText('热重载')} onClick={() => void extensions.run(() => extensions.service!.reload(project?.projectId))}>
+                <RefreshCw size={16} />
+              </button>}
+            </div>
+          </div>
+          {!extension && extensions.error && <p role="alert" className="mb-4 text-sm text-red-700">{extensions.error}</p>}
+          {catalogErrors?.map((issue, i) => <p key={i} role="alert" className="mb-4 break-words text-sm text-red-700">{issue.message}</p>)}
+          {visibleCount ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {visibleExtensions.map(entry => <CatalogCard key={entry.extensionId} name={entry.name} subtitle={entry.file}
+              description={entry.description} tags={entry.tags} source={entry.scope === 'project' ? uiText('本项目') : uiText('全局')}
+              status={<span className={entry.problems.length ? 'text-red-700' : entry.status === 'trusted' ? 'text-emerald-700' : 'text-amber-800'}>{entry.state}</span>}
+              onOpen={() => setExtensionId(entry.extensionId)} />)}
+            {visible.map(item => <PackageCard key={item.id} item={item} onOpen={() => openDetail(item)} />)}
+          </div> : <div className="rounded-2xl border border-dashed border-[#d8e0eb] bg-white py-16 text-center text-[#8490a3]"><PackageOpen size={30} className="mx-auto mb-3" /><p className="font-semibold text-[#59677c]">{uiText('没有找到匹配的插件包')}</p><p className="mt-1 text-sm">{uiText('试试其他分类或搜索词，也可以导入本地包。')}</p></div>}
           <UsageGuide />
         </>
       )}
@@ -361,11 +412,20 @@ export function MarketplacePage() {
 export function PackageCard({ item, onOpen }: { item: MarketplacePackage; onOpen: () => void }) {
   const language = useUiLanguage()
   const installed = item.components.filter((component) => component.installed).length
+  return <CatalogCard name={uiText(item.name)} subtitle={uiText(item.author) + ' · v' + item.version}
+    description={uiText(item.description)} tags={packageCategories(item).map(category => uiText(categoryLabels[category]))}
+    source={packageSource(item, language)} onOpen={onOpen}
+    status={installed ? <span className="inline-flex items-center gap-1 text-emerald-700"><Check size={13} />{uiText('已安装 {0}/{1}', { 0: installed, 1: item.components.length })}</span> : uiText('查看详情')} />
+}
+
+function CatalogCard({ name, subtitle, description, tags, source, status, onOpen }: {
+  name: string; subtitle: string; description: string; tags: string[]; source: string; status: React.ReactNode; onOpen: () => void
+}) {
   return <button type="button" onClick={onOpen} className="group flex min-h-[216px] w-full flex-col rounded-2xl border border-[#e2e9f3] bg-white p-5 text-left transition hover:-translate-y-0.5 hover:border-[#b8c9e2] hover:shadow-[0_10px_28px_rgba(35,65,110,0.08)]">
-    <div className="flex w-full items-start gap-3"><PackageMark /><div className="min-w-0 flex-1"><div className="flex items-center justify-between gap-2"><h3 className="truncate text-base font-bold text-[#23324a]">{uiText(item.name)}</h3><ChevronRight size={17} className="shrink-0 text-[#a8b4c5] group-hover:text-[#315a96]" /></div><p className="mt-1 text-xs text-[#95a0b1]">{uiText(item.author)} · v{item.version}</p></div></div>
-    <p className="mt-4 line-clamp-2 flex-1 text-sm leading-6 text-[#718096]">{uiText(item.description)}</p>
-    <div className="mt-4 flex flex-wrap items-center gap-1.5">{packageCategories(item).map((category) => <span key={category} className="rounded-md bg-[#f1f4f8] px-2 py-1 text-xs text-[#647086]">{uiText(categoryLabels[category])}</span>)}</div>
-    <div className="mt-4 flex w-full items-center justify-between border-t border-[#f0f3f7] pt-3 text-xs text-[#95a0b1]"><span>{packageSource(item, language)}</span><span className={installed ? 'inline-flex items-center gap-1 text-emerald-700' : ''}>{installed ? <><Check size={13} />{uiText('已安装 {0}/{1}', { 0: installed, 1: item.components.length })}</> : uiText('查看详情')}</span></div>
+    <div className="flex w-full items-start gap-3"><PackageMark /><div className="min-w-0 flex-1"><div className="flex items-center justify-between gap-2"><h3 className="truncate text-base font-bold text-[#23324a]">{name}</h3><ChevronRight size={17} className="shrink-0 text-[#a8b4c5] group-hover:text-[#315a96]" /></div><p className="mt-1 truncate text-xs text-[#95a0b1]">{subtitle}</p></div></div>
+    <p className="mt-4 line-clamp-2 break-words flex-1 text-sm leading-6 text-[#718096]">{description}</p>
+    <div className="mt-4 flex flex-wrap items-center gap-1.5">{tags.map((tag) => <span key={tag} className="rounded-md bg-[#f1f4f8] px-2 py-1 text-xs text-[#647086]">{tag}</span>)}</div>
+    <div className="mt-4 flex w-full items-center justify-between border-t border-[#f0f3f7] pt-3 text-xs text-[#95a0b1]"><span>{source}</span>{status}</div>
   </button>
 }
 
@@ -377,7 +437,7 @@ export function UpdateConflictNotice({ component }: { component: MarketplaceComp
 }
 
 function UsageGuide() {
-  return <div className="mt-6 flex gap-3 rounded-2xl border border-[#dde7f5] bg-[#f1f6fd] px-5 py-4 text-sm leading-6 text-[#5d6e89]"><Sparkles className="mt-0.5 shrink-0 text-[#577bb0]" size={18} /><div><p className="font-bold text-[#36567f]">{uiText('安装后如何使用？')}</p><p className="mt-1">{uiText('安装并启用后，返回画布打开「插件组件」使用模板、素材和预设；Skill 可在 Agent 技能面板中选择。组件只影响当前项目，不会自动创建生成任务。')}</p><p className="mt-1">{uiText('生成前请配置并选择可用模型，再从画布或 Agent 发起；云端模型可能收取供应商费用。')}</p><p className="mt-1 text-xs text-[#8190a5]">{uiText('本地包是经过校验的声明式数据，不执行第三方代码。')}</p></div></div>
+  return <div className="mt-6 flex gap-3 rounded-2xl border border-[#dde7f5] bg-[#f1f6fd] px-5 py-4 text-sm leading-6 text-[#5d6e89]"><Sparkles className="mt-0.5 shrink-0 text-[#577bb0]" size={18} /><div><p className="font-bold text-[#36567f]">{uiText('安装后如何使用？')}</p><p className="mt-1">{uiText('在「添加节点」中选择节点、模板和素材。右键点击节点使用预设和工具，在 Agent 技能面板选择 Skill。')}</p><p className="mt-1">{uiText('生成前请配置并选择可用模型，再从画布或 Agent 发起；云端模型可能收取供应商费用。')}</p><p className="mt-1 text-xs text-[#8190a5]">{uiText('导入的代码扩展需审阅并信任后才能运行。全局扩展适用于所有项目。')}</p></div></div>
 }
 
 function record(value: unknown): Record<string, unknown> {

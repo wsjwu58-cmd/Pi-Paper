@@ -19,7 +19,7 @@ import {
   SelectionMode,
   useReactFlow,
 } from '@xyflow/react'
-import { Copy, Files, Trash2, Upload } from 'lucide-react'
+import { Copy, Files, LayoutTemplate, Trash2, Upload } from 'lucide-react'
 import '@xyflow/react/dist/style.css'
 import { api, ApiError, uploadAsset } from '@/lib/api'
 import { isValidEntityId, sid } from '@/lib/ids'
@@ -32,12 +32,13 @@ import { pickLatestTask } from './nodes/generation-task-selection'
 import { LocalMcpConnectorPanel } from '@/features/marketplace/LocalMcpConnectorPanel'
 import { CanvasTopBar } from './CanvasTopBar'
 import { CanvasToolbar } from './CanvasToolbar'
+import { nodeMenuItems, type NodeMenuItem } from './nodeMenu'
 import { basicNodeCatalog, compatibleNodeType, createNodeDefinitionInstance, projectNodeCatalog, type BasicNodeType, type ProjectNodeItem } from './nodeDefinitionCatalog'
 import type { DesktopCustomNodeInstance, RegisteredExtensionNodeType } from '@/desktop/desktop-bridge'
 import { ExtensionPrompts } from './ExtensionPrompts'
 import { ExtensionNodeContext } from './nodes/CustomExtensionNodeFields'
 import { extensionMediaModels, extensionNodeCatalog, compatibleExtensionNode, createCustomNodeInstance } from './customNodeExtensions'
-import { CanvasPlugins } from './CanvasPlugins'
+import { canvasActions, CanvasActionItems, SaveTemplateDialog, type CanvasAction } from './CanvasActions'
 import { describeCreativeCommands, getCreativeCommandDescriptor } from './creativeCommandCatalog'
 import { PosterEditor } from './PosterEditor'
 import { mergePosterResult, withPosterLayout } from './posterGraph'
@@ -134,8 +135,7 @@ function CanvasPageInner({ canvasId }: { canvasId: string }) {
   const agentOpen = useCanvasStore((s) => s.agentOpen)
   const setAgentOpen = useCanvasStore((s) => s.setAgentOpen)
   const [mode, setMode] = useState<'select' | 'pan'>('select')
-  const [pluginsOpen, setPluginsOpen] = useState(false)
-  const [pluginTarget, setPluginTarget] = useState<{ nodeId: string; nodeType: string } | null>(null)
+  const [templateSelection, setTemplateSelection] = useState<string[] | null>(null)
   const [pluginBusy, setPluginBusy] = useState(false)
   const [posterDraft, setPosterDraft] = useState<{ sourceNodeId: string; sourceNodeMediaUrl: string; sourceUrl: string; initial: PosterLayout } | null>(null)
   const [storyboardDraft, setStoryboardDraft] = useState<{ nodes: FlowNode[]; fields: StoryboardField[]; rows: StoryboardRow[] } | null>(null)
@@ -224,7 +224,7 @@ function CanvasPageInner({ canvasId }: { canvasId: string }) {
     nodeIds: string[]
     downstream: Array<{ id: string; type: string }>
   } | null>(null)
-  const { fitView, screenToFlowPosition } = useReactFlow()
+  const { fitView, getViewport, screenToFlowPosition, setCenter } = useReactFlow()
   const queryClient = useQueryClient()
   const saveTimer = useRef<number | null>(null)
   const positionSaveQueue = useRef<Promise<void>>(Promise.resolve())
@@ -256,17 +256,6 @@ function CanvasPageInner({ canvasId }: { canvasId: string }) {
   useEffect(() => () => {
     pluginConfirmationRef.current?.resolve(false)
     pluginConfirmationRef.current = null
-  }, [])
-
-  useEffect(() => {
-    const openNodePresets = (event: Event) => {
-      const detail = (event as CustomEvent<{ nodeId?: string; nodeType?: string }>).detail
-      if (!detail?.nodeId || !detail.nodeType) return
-      setPluginTarget({ nodeId: sid(detail.nodeId), nodeType: detail.nodeType })
-      setPluginsOpen(true)
-    }
-    window.addEventListener('vp-open-node-plugin-presets', openNodePresets)
-    return () => window.removeEventListener('vp-open-node-plugin-presets', openNodePresets)
   }, [])
 
   const desktopMode = isDesktopRuntime()
@@ -327,6 +316,7 @@ function CanvasPageInner({ canvasId }: { canvasId: string }) {
     queryFn: () => window.vibepaperDesktop!.marketplace.getBasicNodeVisibility(desktopProjectId!),
   })
   const basicNodes = basicNodeCatalog(basicVisibility?.hidden ?? []).filter((item) => item.visible && (!desktopMode || Boolean(basicVisibility)))
+  const nodeMenuItemsForCanvas = nodeMenuItems(basicNodes, extensionNodes, projectNodes)
   const desktopCanvasMatches = !desktopMode || Boolean(desktopProjectId && detail && sid(detail.canvas.id) === canvasId)
   const desktopPageHydrated = !desktopMode || Boolean(canHydrate && desktopHydratedCanvasId === canvasId && desktopCanvasMatches)
 
@@ -1552,6 +1542,68 @@ function CanvasPageInner({ canvasId }: { canvasId: string }) {
     [canvasId, desktopProjectId, refetch, setCanvas, setDirty, setNodes],
   )
 
+  const resolveNewNodePosition = useCallback(
+    (
+      type: string,
+      x?: number,
+      y?: number,
+      connect?: { nodeId: string; direction: 'upstream' | 'downstream' },
+    ) => {
+      const centerOffsetX = type === 'director' ? 230 : 220
+      const centerOffsetY = type === 'director' ? 120 : 225
+      let nodeX: number
+      let nodeY: number
+      if (x != null && y != null) {
+        if (connect?.direction === 'downstream') {
+          nodeX = Math.round(x + 80)
+          nodeY = Math.round(y - 90)
+        } else if (connect?.direction === 'upstream') {
+          nodeX = Math.round(x - 420)
+          nodeY = Math.round(y - 90)
+        } else {
+          nodeX = Math.round(x - centerOffsetX)
+          nodeY = Math.round(y - 80)
+        }
+      } else {
+        const rect = mcpCanvasInputSurfaceRef.current?.getBoundingClientRect()
+        const screenCenter = {
+          x: rect ? rect.left + rect.width / 2 : window.innerWidth / 2,
+          y: rect ? rect.top + rect.height / 2 : window.innerHeight / 2,
+        }
+        const flowCenter = screenToFlowPosition(screenCenter)
+        nodeX = Math.round(flowCenter.x - centerOffsetX)
+        nodeY = Math.round(flowCenter.y - centerOffsetY)
+      }
+      const existing = useCanvasStore.getState().nodes
+      for (let attempt = 0; attempt < 12; attempt += 1) {
+        const overlaps = existing.some(
+          (item) => Math.hypot(item.position.x - nodeX, item.position.y - nodeY) < 36,
+        )
+        if (!overlaps) break
+        nodeX += 48
+        nodeY += 48
+      }
+      return { x: nodeX, y: nodeY }
+    },
+    [screenToFlowPosition],
+  )
+
+  const focusCreatedNode = useCallback(
+    (nodeX: number, nodeY: number, type: string) => {
+      const centerOffsetX = type === 'director' ? 230 : 220
+      const centerOffsetY = type === 'director' ? 120 : 225
+      const currentZoom = getViewport().zoom
+      const targetZoom = Math.min(Math.max(currentZoom, 0.85), 1.05)
+      requestAnimationFrame(() => {
+        void setCenter(nodeX + centerOffsetX, nodeY + centerOffsetY, {
+          zoom: targetZoom,
+          duration: canvasMotionDuration(CANVAS_MOTION.viewport),
+        })
+      })
+    },
+    [getViewport, setCenter],
+  )
+
   const addNode = useCallback(
     async (
       type: string,
@@ -1563,34 +1615,43 @@ function CanvasPageInner({ canvasId }: { canvasId: string }) {
     ) => {
       try {
         const model = models?.find((m) => m.modelType === type)
-        const nodeX = x ?? 120
-        const nodeY = y ?? 120
+        const { x: nodeX, y: nodeY } = resolveNewNodePosition(type, x, y, connect)
         const definition = projectNode ? await createNodeDefinitionInstance(projectNode) : undefined
         const params = extensionNode ? { customNode: createCustomNodeInstance(extensionNode), name: extensionNode.title }
           : { model: model?.name ?? '', ...(definition ? { nodeDefinition: definition } : {}) }
         const n = await createNodeInCanvas(type, nodeX, nodeY, params)
+        const createdId = sid(n.id)
         const node: FlowNode = {
-          id: sid(n.id),
+          id: createdId,
           type,
           position: { x: nodeX, y: nodeY },
+          selected: true,
           data: {
             node: n.node ?? {
-              id: sid(n.id),
+              id: createdId,
               type: n.type,
               x: nodeX,
               y: nodeY,
               params,
               status: 'idle',
             },
-            selected: false,
+            selected: true,
             onConfig: selectNode,
             models: models ?? [],
           },
         }
-        setNodes([...useCanvasStore.getState().nodes, node])
+        const existingNodes = useCanvasStore.getState().nodes.map((item) => (
+          item.selected || item.data.selected
+            ? { ...item, selected: false, data: { ...item.data, selected: false } }
+            : item
+        ))
+        setNodes([...existingNodes, node])
+        selectGroup(null)
+        selectNode(createdId)
+        focusCreatedNode(nodeX, nodeY, type)
         if (connect?.nodeId) {
-          const sourceNodeId = connect.direction === 'downstream' ? connect.nodeId : sid(n.id)
-          const targetNodeId = connect.direction === 'downstream' ? sid(n.id) : connect.nodeId
+          const sourceNodeId = connect.direction === 'downstream' ? connect.nodeId : createdId
+          const targetNodeId = connect.direction === 'downstream' ? createdId : connect.nodeId
           let edgeId: string
           let edgeData: Record<string, unknown> = { valid: true }
           if (window.vibepaperDesktop) {
@@ -1635,31 +1696,46 @@ function CanvasPageInner({ canvasId }: { canvasId: string }) {
         toastError((e as Error).message)
       }
     },
-    [canvasId, createNodeInCanvas, desktopProjectId, models, selectNode, setCanvas, setEdges, setDirty, setNodes],
+    [canvasId, createNodeInCanvas, desktopProjectId, focusCreatedNode, models, resolveNewNodePosition, selectGroup, selectNode, setCanvas, setEdges, setDirty, setNodes],
   )
+
+  function addMenuItem(item: NodeMenuItem, at?: typeof animatedAddMenu) {
+    const connection = at?.sourceNodeId && at.direction ? { nodeId: at.sourceNodeId, direction: at.direction } : undefined
+    void addNode(item.type, at?.flowX, at?.flowY, connection, item.project, item.extension)
+  }
 
   const addAssetNode = useCallback(
     async (asset: AssetView, x: number, y: number) => {
       const params = { assetId: sid(asset.id), prompt: '', name: asset.name, url: asset.url }
       const n = await createNodeInCanvas(asset.assetType, x, y, params)
+      const createdId = sid(n.id)
+      const existingNodes = useCanvasStore.getState().nodes.map((item) => (
+        item.selected || item.data.selected
+          ? { ...item, selected: false, data: { ...item.data, selected: false } }
+          : item
+      ))
       setNodes([
-        ...useCanvasStore.getState().nodes,
+        ...existingNodes,
         {
-          id: sid(n.id),
+          id: createdId,
           type: asset.assetType,
           position: { x, y },
+          selected: true,
           data: {
             node: importedAssetNodePayload(n, asset, x, y),
-            selected: false,
+            selected: true,
             onConfig: selectNode,
             models: models ?? [],
           },
         },
       ])
+      selectGroup(null)
+      selectNode(createdId)
+      focusCreatedNode(x, y, asset.assetType)
       if (!window.vibepaperDesktop) setDirty(true)
       toastSuccess(uiText("素材已导入画布"))
     },
-    [createNodeInCanvas, models, selectNode, setDirty, setNodes],
+    [createNodeInCanvas, focusCreatedNode, models, selectGroup, selectNode, setDirty, setNodes],
   )
 
   const askPluginConfirmation = useCallback((message: string, confirmLabel = uiText('应用')) => new Promise<boolean>((resolve) => {
@@ -1720,16 +1796,17 @@ function CanvasPageInner({ canvasId }: { canvasId: string }) {
   const onExecuteCustomNode = (nodeId: string) => runExtension(expectedVersion =>
     window.vibepaperDesktop!.extensions.executeNode({ projectId: desktopProjectId!, canvasId, nodeId, expectedVersion }))
 
-  const savePluginSelection = useCallback(async (name: string): Promise<boolean> => {
+  const savePluginSelection = useCallback(async (name: string, ids: string[]): Promise<boolean> => {
     if (pluginBusyRef.current) return false
     pluginBusyRef.current = true
     setPluginBusy(true)
     try {
       const bridge = await assertPluginContext()
       const snapshot = useCanvasStore.getState()
-      const data = templateFromSelection(snapshot.nodes, snapshot.edges, currentPluginSelection())
+      const data = templateFromSelection(snapshot.nodes, snapshot.edges, ids)
       await bridge.marketplace.saveTemplate(desktopProjectId!, { name, data })
-      toastSuccess(uiText('已保存本地模板，可在插件组件中使用。'))
+      await queryClient.invalidateQueries({ queryKey: ['desktop-marketplace', desktopProjectId] })
+      toastSuccess(uiText('已保存本地模板，可从「添加节点」插入。'))
       return true
     } catch (error) {
       toastError(error instanceof Error ? error.message : uiText('保存模板失败。'))
@@ -1738,36 +1815,19 @@ function CanvasPageInner({ canvasId }: { canvasId: string }) {
       pluginBusyRef.current = false
       setPluginBusy(false)
     }
-  }, [assertPluginContext, currentPluginSelection, desktopProjectId])
+  }, [assertPluginContext, desktopProjectId, queryClient])
 
-  const applyPluginComponent = useCallback(async (packageId: string, componentId: string, selectionOverride?: string[]) => {
+  const applyPluginComponent = useCallback(async (
+    packageId: string, componentId: string, selectionOverride?: string[], insertAt?: { x: number; y: number },
+  ) => {
     if (pluginBusyRef.current) return
     pluginBusyRef.current = true
     setPluginBusy(true)
-    const selectedIds = selectionOverride ?? (pluginTarget ? [pluginTarget.nodeId] : currentPluginSelection())
+    const selectedIds = selectionOverride ?? currentPluginSelection()
     try {
       const component = await enabledPluginComponent(packageId, componentId)
       const bridge = await assertPluginContext()
-      const position = screenToFlowPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 })
-      if (component.type === 'node_definition') {
-        // Use the same installed-version snapshot and node-creation path as
-        // the normal canvas add menu, after checking the current catalog again.
-        const packages = await bridge.marketplace.list(desktopProjectId!)
-        const item = projectNodeCatalog(packages).find((entry) => entry.packageId === packageId && entry.component.id === componentId)
-        if (!item) throw new Error(uiText('该组件已停用或卸载，请刷新后重试。'))
-        if (item.component.name !== component.name || JSON.stringify(item.component.data) !== JSON.stringify(component.data)) {
-          throw new Error(uiText('组件内容已变更，请重新应用。'))
-        }
-        await assertPluginContext()
-        await addNode(item.component.data.baseType, position.x, position.y, undefined, item)
-        return
-      }
-      if (component.type === 'director_scene' || component.type === 'director_camera' || component.type === 'director_motion') {
-        // The director editor owns application and undo of these components.
-        // Create an ordinary director node; the panel explains the next step.
-        await addNode('director', position.x, position.y)
-        return
-      }
+      const position = insertAt ?? screenToFlowPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 })
       if (component.type === 'asset') {
         const asset = await bridge.marketplace.importAsset(desktopProjectId!, packageId, componentId)
         window.dispatchEvent(new Event('vp-assets-updated'))
@@ -1976,7 +2036,25 @@ function CanvasPageInner({ canvasId }: { canvasId: string }) {
       pluginBusyRef.current = false
       setPluginBusy(false)
     }
-  }, [addAssetNode, addNode, askPluginConfirmation, assertPluginContext, canvasId, currentPluginSelection, desktopProjectId, enabledPluginComponent, flushDesktopEdits, persistDesktopChanges, pluginTarget, screenToFlowPosition, selectNode, setCanvas, setDirty, setEdges, setNodes])
+  }, [addAssetNode, askPluginConfirmation, assertPluginContext, canvasId, currentPluginSelection, desktopProjectId, enabledPluginComponent, flushDesktopEdits, persistDesktopChanges, screenToFlowPosition, selectNode, setCanvas, setDirty, setEdges, setNodes])
+
+  const insertActions = useMemo(() => desktopProjectId ? canvasActions(marketplacePackages, extensionList?.contributions) : [],
+    [desktopProjectId, marketplacePackages, extensionList])
+  const selectionActions = animatedNodeMenu && desktopProjectId ? canvasActions(marketplacePackages,
+    extensionList?.contributions, animatedNodeMenu.nodeIds.map(id => canvasNodesById.get(id)?.type ?? '')) : []
+
+  function runCanvasAction(action: CanvasAction, ids?: string[], insertAt?: { x: number; y: number }) {
+    if (action.kind === 'component') {
+      void applyPluginComponent(action.packageId, action.componentId, ids, insertAt)
+      return
+    }
+    const selectedNodeIds = ids ?? currentPluginSelection()
+    void runExtension(() => window.vibepaperDesktop!.extensions.executeCommand({
+      projectId: desktopProjectId!, canvasId, extensionId: action.item.extensionId,
+      commandId: action.item.id, kind: action.kind, selectedNodeIds, params: {},
+    }))
+  }
+
 
   const undoLastArrangement = useCallback(async () => {
     if (!lastArrangement || !desktopProjectId || pluginBusyRef.current) return
@@ -2216,8 +2294,8 @@ function CanvasPageInner({ canvasId }: { canvasId: string }) {
     const onAddAsset = (e: Event) => {
       const asset = (e as CustomEvent<AssetView>).detail
       if (!asset) return
-      const point = screenToFlowPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 })
-      void addAssetNode(asset, point.x, point.y).catch((err) => toastError((err as Error).message))
+      const { x, y } = resolveNewNodePosition(asset.assetType)
+      void addAssetNode(asset, x, y).catch((err) => toastError((err as Error).message))
     }
     const onCreateDownstream = (e: Event) => {
       const detail = (e as CustomEvent<{ nodeId: string | number; x: number; y: number; direction?: string }>).detail
@@ -2233,7 +2311,7 @@ function CanvasPageInner({ canvasId }: { canvasId: string }) {
       window.removeEventListener('vp-add-asset-node', onAddAsset)
       window.removeEventListener('vp-create-downstream-node', onCreateDownstream)
     }
-  }, [addAssetNode, openAddMenu, screenToFlowPosition])
+  }, [addAssetNode, openAddMenu, resolveNewNodePosition])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -2390,23 +2468,17 @@ function CanvasPageInner({ canvasId }: { canvasId: string }) {
           setMode={setMode}
           onFitView={() => void fitView({ duration: canvasMotionDuration(CANVAS_MOTION.viewport) })}
           onAutoLayout={onAutoLayout}
-          onAddNode={(t) => void addNode(t)}
-          projectNodes={projectNodes}
-          extensionNodes={extensionNodes}
-          onAddExtensionNode={item => void addNode(item.baseType, undefined, undefined, undefined, undefined, item)}
-          basicNodes={basicNodes}
-          onAddProjectNode={(item) => void addNode(item.component.data.baseType, undefined, undefined, undefined, item)}
-          onOpenPlugins={() => { setPluginTarget(null); setPluginsOpen(true) }}
+          nodeMenu={nodeMenuItemsForCanvas}
+          onAddNode={addMenuItem}
+          actions={insertActions}
+          busy={pluginBusy}
+          onAction={runCanvasAction}
           desktopMode={desktopMode}
           projectId={desktopProjectId}
         />
       </div>
-      {desktopMode && <CanvasPlugins projectId={desktopProjectId} open={pluginsOpen} busy={pluginBusy} presetNodeType={pluginTarget?.nodeType} nodes={nodes} selectedIds={pluginTarget ? [pluginTarget.nodeId] : currentPluginSelection()}
-        contributions={extensionList?.contributions}
-        onExecuteCommand={(item, kind, selectedNodeIds) => runExtension(() => window.vibepaperDesktop!.extensions.executeCommand({
-          projectId: desktopProjectId!, canvasId, extensionId: item.extensionId, commandId: item.id, kind, selectedNodeIds, params: {},
-        }))}
-        onClose={() => setPluginsOpen(false)} onUse={applyPluginComponent} onSaveSelection={savePluginSelection} />}
+      {templateSelection && <SaveTemplateDialog busy={pluginBusy} onClose={() => setTemplateSelection(null)}
+        onSave={name => savePluginSelection(name, templateSelection)} />}
       {connectorDraft && desktopProjectId && <div role="dialog" aria-modal="true" aria-label={uiText('本地文本工具')} className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4"><div className="max-h-[90vh] w-full max-w-2xl overflow-auto rounded-2xl bg-white p-4"><div className="flex justify-between font-semibold"><span>{uiText('本地文本工具')}</span><button type="button" onClick={() => setConnectorDraft(null)}>{uiText('关闭')}</button></div><LocalMcpConnectorPanel projectId={desktopProjectId} packageId={connectorDraft.packageId} componentId={connectorDraft.componentId} source={currentPluginSelection().length === 1 && currentPluginSelection()[0] === connectorDraft.nodeId ? connectorSourceFor(connectorDraft.nodeId) ?? undefined : undefined} onApplyText={applyConnectorText} /></div></div>}
       {posterDraft && <PosterEditor initial={posterDraft.initial} sourceUrl={posterDraft.sourceUrl} onClose={() => setPosterDraft(null)} onExport={exportPoster} />}
       {storyboardDraft && <StoryboardEditor nodes={storyboardDraft.nodes} initialFields={storyboardDraft.fields} initialRows={storyboardDraft.rows} onClose={() => setStoryboardDraft(null)} />}
@@ -2430,7 +2502,7 @@ function CanvasPageInner({ canvasId }: { canvasId: string }) {
         data-testid={desktopMode ? 'mcp-canvas-input-surface' : undefined}
         aria-busy={desktopMode && mcpCanvasBarrierPhase === 'active'}
       >
-      {nodes.length === 0 && detail && <CanvasWelcome onCreate={(type) => void addNode(type)} availableTypes={desktopMode ? basicNodes.map((item) => item.type) : undefined} projectNodes={projectNodes} onCreateProjectNode={(item) => void addNode(item.component.data.baseType, undefined, undefined, undefined, item)} />}
+      {nodes.length === 0 && detail && <CanvasWelcome nodeMenu={nodeMenuItemsForCanvas} onCreate={addMenuItem} />}
       <ReactFlow
         nodes={[...stackBadges, ...layoutMotion.nodes] as FlowNode[]}
         edges={edges.map((e) => ({
@@ -2495,6 +2567,13 @@ function CanvasPageInner({ canvasId }: { canvasId: string }) {
           e.preventDefault()
           openAddMenu(e.clientX, e.clientY)
         }}
+        onSelectionContextMenu={(e, selected) => {
+          e.preventDefault()
+          e.stopPropagation()
+          setAddMenu(null)
+          setEdgeMenu(null)
+          setNodeMenu({ x: e.clientX, y: e.clientY, nodeIds: selected.map(node => sid(node.id)) })
+        }}
         onNodeContextMenu={(e, n) => {
           e.preventDefault()
           const id = sid(n.id)
@@ -2502,6 +2581,7 @@ function CanvasPageInner({ canvasId }: { canvasId: string }) {
           const ids = selectedIds.includes(id) && selectedIds.length > 0 ? selectedIds : [id]
           selectNode(id)
           setAddMenu(null)
+          setEdgeMenu(null)
           setNodeMenu({ x: e.clientX, y: e.clientY, nodeIds: ids })
         }}
         onPaneClick={() => {
@@ -2659,7 +2739,7 @@ function CanvasPageInner({ canvasId }: { canvasId: string }) {
       {animatedAddMenu && (
         <div
           role="menu" data-open={addMenuPresence.visible} inert={!addMenu} aria-hidden={!addMenu}
-          className="vp-soft-popover fixed z-40 max-h-[70vh] w-40 overflow-y-auto rounded-xl border border-black/10 bg-white p-1.5 shadow-xl"
+          className="vp-soft-popover fixed z-40 max-h-[min(70vh,310px)] w-40 overflow-y-auto rounded-xl border border-black/10 bg-white p-1.5 shadow-xl"
           style={{
             left: Math.min(animatedAddMenu.x, window.innerWidth - 180),
             top: Math.min(animatedAddMenu.y, window.innerHeight - 320),
@@ -2675,63 +2755,46 @@ function CanvasPageInner({ canvasId }: { canvasId: string }) {
           >
             <Upload size={14} /> {uiText("上传")}</button>
           <div className="my-1 border-t border-black/6" />
-          <p className="px-2.5 py-1 text-[11px] font-bold text-[#999]">{uiText('基础')}</p>
-          {basicNodes.filter((item) => menuAccepts(item.type)).map(({ type: t }) => (
+          {nodeMenuItemsForCanvas.filter(item => menuAccepts(item.type) &&
+            (!item.extension || compatibleExtensionNode(item.extension, menuNode?.type, animatedAddMenu.direction))
+          ).map(item => (
             <button
-              key={t}
+              key={item.key}
               type="button"
+              title={item.description || item.label}
               onClick={() => {
-                void addNode(
-                  t,
-                  animatedAddMenu.flowX,
-                  animatedAddMenu.flowY,
-                  animatedAddMenu.sourceNodeId
-                    ? { nodeId: animatedAddMenu.sourceNodeId, direction: animatedAddMenu.direction ?? 'downstream' }
-                    : undefined,
-                )
+                addMenuItem(item, animatedAddMenu)
                 setAddMenu(null)
               }}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] font-semibold text-[#444] hover:bg-black/[0.04]"
+              className="block w-full truncate rounded-lg px-2.5 py-2 text-left text-[13px] font-semibold text-[#444] hover:bg-black/[0.04]"
             >
-              {t === 'text'
-                ? uiText("文本")
-                : t === 'image'
-                  ? uiText("图片")
-                  : t === 'video'
-                    ? uiText("视频")
-                    : t === 'audio'
-                      ? uiText("音频")
-                      : t === 'compose'
-                        ? uiText("合成")
-                        : uiText("导演台")}
+              {uiText(item.label)}
             </button>
           ))}
-          {extensionNodes.filter(item => menuAccepts(item.baseType) && compatibleExtensionNode(item, menuNode?.type, animatedAddMenu.direction))
-            .map(item => <button key={item.extensionId + '/' + item.id} type="button" title={item.description}
-              className="flex w-full rounded-lg px-2.5 py-2 text-left text-[13px] font-semibold text-[#315a96] hover:bg-black/5"
-              onClick={() => {
-                void addNode(item.baseType, animatedAddMenu.flowX, animatedAddMenu.flowY, animatedAddMenu.sourceNodeId
-                  ? { nodeId: animatedAddMenu.sourceNodeId, direction: animatedAddMenu.direction ?? 'downstream' } : undefined, undefined, item)
-                setAddMenu(null)
-              }}>{item.title}</button>)}
-          {projectNodes.filter((item) => menuAccepts(item.component.data.baseType)).length > 0 && <p className="px-2.5 py-1 text-[11px] font-bold text-[#999]">{uiText('本项目')}</p>}
-          {projectNodes.filter((item) => menuAccepts(item.component.data.baseType)).map((item) => <button key={`${item.packageId}/${item.component.id}`} type="button" className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] font-semibold text-[#444] hover:bg-black/[0.04]" onClick={() => {
-            void addNode(item.component.data.baseType, animatedAddMenu.flowX, animatedAddMenu.flowY,
-              animatedAddMenu.sourceNodeId ? { nodeId: animatedAddMenu.sourceNodeId, direction: animatedAddMenu.direction ?? 'downstream' } : undefined, item)
-            setAddMenu(null)
-          }}>{uiText(item.component.name)}</button>)}
+          {!animatedAddMenu.sourceNodeId && <CanvasActionItems actions={insertActions} busy={pluginBusy}
+            onChoose={action => {
+              setAddMenu(null)
+              runCanvasAction(action, undefined, { x: animatedAddMenu.flowX, y: animatedAddMenu.flowY })
+            }} />}
         </div>
       )}
 
       {animatedNodeMenu && (
         <div
           role="menu" data-open={nodeMenuPresence.visible} inert={!nodeMenu} aria-hidden={!nodeMenu}
-          className="vp-soft-popover fixed z-40 w-44 overflow-hidden rounded-xl border border-black/10 bg-white py-1 shadow-xl"
+          className="vp-soft-popover fixed z-40 max-h-[min(70vh,360px)] w-44 overflow-y-auto rounded-xl border border-black/10 bg-white py-1 shadow-xl"
           style={{
             left: Math.min(animatedNodeMenu.x, window.innerWidth - 190),
-            top: Math.min(animatedNodeMenu.y, window.innerHeight - 160),
+            top: Math.min(animatedNodeMenu.y, window.innerHeight - Math.min(360, window.innerHeight * 0.7) - 8),
           }}
         >
+          <CanvasActionItems actions={selectionActions} busy={pluginBusy}
+            onChoose={action => { setNodeMenu(null); runCanvasAction(action, animatedNodeMenu.nodeIds) }} />
+          {desktopProjectId && <button type="button" disabled={pluginBusy}
+            className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] font-semibold text-[#333] hover:bg-black/[0.05] disabled:opacity-50"
+            onClick={() => { setTemplateSelection(animatedNodeMenu.nodeIds); setNodeMenu(null) }}>
+            <LayoutTemplate size={14} /> {uiText('保存模板')}
+          </button>}
           {describeCreativeCommands(marketplacePackages, nodes, animatedNodeMenu.nodeIds).filter((item) => item.installed && item.enabled).map((item) => <button key={`${item.packageId}/${item.componentId}`} type="button" disabled={!item.available || pluginBusy} title={!item.available ? item.reason === 'SELECTION_TOO_SMALL' ? uiText('请至少选择两个节点。') : uiText('请先选择要操作的节点。') : undefined} onClick={() => { setNodeMenu(null); void applyPluginComponent(item.packageId, item.componentId, animatedNodeMenu.nodeIds) }} className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] font-semibold text-[#333] hover:bg-black/[0.05] disabled:opacity-50">{uiText(item.name)}</button>)}
           <button
             type="button"

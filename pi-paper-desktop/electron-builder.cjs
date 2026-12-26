@@ -16,6 +16,7 @@ module.exports = {
   files: [
     'package.json', 'src/**/*.cjs',
     'dist/agent-worker.cjs', 'dist/extension-host-worker.cjs', 'dist/pi-official-media.cjs', 'dist/plugin-template-graph.cjs', 'dist/plugin-preset.cjs',
+    'dist/creator-runtime.cjs', 'dist/digital-human.ts',
     'dist/mcp-launcher.cjs', 'dist/mcp-stdio.cjs',
     'renderer/**/*', 'assets/app-icon.*',
   ],

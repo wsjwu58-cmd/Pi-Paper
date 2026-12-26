@@ -19,17 +19,39 @@ export const EXTENSION_SDK_REFERENCE = `# VibePaper Pi 代码扩展 SDK 规范�
 - \`description\`: string（节点说明）
 - \`category\`: string（分类，如 \`"数字人"\`）
 - \`baseType\`: \`"text" | "image" | "video" | "audio" | "compose"\`（决定画布底层媒体类型、连线基线及卸载降级快照）
-- \`ports\`: \`{ inputs: PortDef[], outputs: PortDef[] }\`
+- \`ports: { inputs: PortDef[], outputs: PortDef[] }\`
   - 每个 \`PortDef\` 字段：\`{ id: string, type: "text" | "image" | "video" | "audio" | "compose", title?: string, required?: boolean, multiple?: boolean }\`
   - 注意：端口类型字段名是单个字符串 \`type\`，不要写成 \`accepts\` 数组！
 - \`schema\`: TypeBox \`Type.Object({ ... })\`（支持 \`Type.String\`、\`Type.Number\`、\`Type.Integer\`、\`Type.Boolean\`、\`Type.Enum\`，宿主自动渲染右侧参数面板）
-- \`execute({ inputs, params, projectDir, extensionId, canvas, assets, media, ui, signal })\`:
+- \`execute({ nodeId, inputs, params, projectDir, extensionId, canvas, assets, media, ui, signal })\`:
   - \`inputs[portId]\`：若端口为 \`text\`，含 \`{ nodeId, baseType, text, content, prompt }\`；若为 \`image/video/audio\`，含 \`{ nodeId, baseType, assetId, filePath, mimeType }\`（\`multiple: true\` 时为数组）
   - 返回值：
     - 文本节点：\`string\` 或 \`{ outputText: string, summary?: string }\`
     - 媒体节点（\`image/video/audio/compose\`）：\`{ outputFilePath: string, filename?: string, summary?: string }\`（宿主校验真实文件并导入项目素材）或 \`{ outputAssetId: string, summary?: string }\`
 
-### 可运行示例（数字人播报节点 + Agent 工具 + 选区命令）
+### 使用宿主生成服务
+execute 的 ctx 含当前 nodeId、signal 和 media。await ctx.media.listModels("video") 返回 { bindings }，省略类型可查询全部可用宿主模型。按用户选择和 inputModes 筛选，不能猜模型或静默降级。媒体输入用宿主提供的 inputs.avatar.url，禁止传 filePath。
+\`\`\`ts
+const { bindings } = await ctx.media.listModels("video");
+const model = bindings.find(m => m.id === ctx.params.modelId && m.inputModes.includes("image"));
+if (!model) throw new Error("请在 API 配置中启用支持参考图的视频模型。");
+const parameters = { firstFrameUrl: ctx.inputs.avatar.url, ratio: ctx.params.ratio };
+// 普通参考图使用 referenceImages: [url] 替代 firstFrameUrl。仅在模型支持时传 referenceAudios: [url]、generate_audio: true。
+const task = await ctx.media.submitHostGeneration({ providerType: model.providerType, providerId: model.providerId,
+  modelId: model.id, modality: "video", prompt: ctx.params.script, parameters });
+const done = await ctx.media.waitForTask(task.taskId, { timeoutMs: 900000, pollIntervalMs: 750 });
+if (done.status !== "succeeded") throw new Error(done.errorMessage || done.errorCode || done.status);
+return { outputFilePath: done.outputFilePath, summary: model.displayName };
+\`\`\`
+自动绑定执行节点，宿主确认后才提交。getTask(taskId) 单次读取同一结构，媒体含 mimeType，文本含 outputText；超时先查原任务，不能重复提交。
+
+### 依据已核实的厂商文档注册项目云服务
+vp.registerCloudProvider({ id:"avatar", title:"厂商数字人", origin:"https://api.example.com", auth:"x-api-key", modality:"video", model:"avatar",
+  path:"/v1/videos", body:{ text:"$prompt", avatar_id:"$field.avatarId", voice_id:"$field.voiceId" },
+  poll:{idPath:"data.id", path:"/v1/videos/{id}", statusPath:"data.status", success:["completed"], failure:["failed","cancelled"]}, urlPath:"data.url" })
+这只是协议示意。固定 HTTPS origin，auth 支持 bearer、x-api-key、api-key；仅支持 JSON POST，可选同域 GET 轮询，返回 HTTPS 媒体 URL。body 可嵌套，完整值占位符为 $prompt（必填）、$model、$image、$audio（各一份 HTTPS 或 data URL）、$field.字段名（读取 parameters.fields 中的标量）。不传 execute、请求头、密钥。使用宿主模型目录中实际返回的绑定提交。协议不匹配时说明缺口，不猜接口。
+
+### 本地桥接示例（需要已运行的 /tts 和 /render 服务）
 \`\`\`ts
 import { randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
@@ -112,11 +134,16 @@ export default defineExtension((vp) => {
 ## 3. ctx 宿主能力（在 execute 中可用）
 - \`ctx.canvas.getSnapshot()\` / \`ctx.canvas.getSelection()\` / \`ctx.canvas.executeCommand("createNode" | "updateNode" | "connectEdge", payload)\`（须传 \`expectedVersion\`）
 - \`ctx.assets.list()\` / \`ctx.assets.get(assetId)\` / \`ctx.assets.importFile({ filePath, filename? })\`
-- \`ctx.media.submitHostGeneration(req)\` / \`ctx.media.getTask(taskId)\`
+- \`ctx.media.listModels(modality?)\` / \`ctx.media.submitHostGeneration(req)\` / \`ctx.media.getTask(taskId)\` / \`ctx.media.waitForTask(taskId, options?)\`
 - \`ctx.ui.notify(msg)\` / \`ctx.ui.confirm(title, msg)\` / \`ctx.ui.select(title, options)\` / \`ctx.ui.input(title, placeholder)\` / \`ctx.ui.form(title, schema)\`
 `;
 
+export const CREATOR_STANDARD_GUIDANCE =
+	"若用户要求编写或改造可执行节点、接通生成服务，提示切到左下角「创造」模式，内置扩展 SDK 可直接编写并应用插件。不要索要插件开发文档或 API Key。";
+
 export const CREATOR_EXTENSION_GUIDANCE = `简单模板、预设、静态提示词节点使用声明式市场包，遵循下方草稿流程。
+用户需要执行或接通服务时必须用 creator_extension_write 和 registerNodeType，禁止用静态 node_definition、仅参数校验、占位提示词冒充实现。选中旧节点时读取详情，用 placeNode.sourceNodeId 新建可执行节点并迁移兼容输入和字段，保留原件。如果用户要求替换或迁移连线，用 placeNode.moveOutputs=true 将兼容下游连线改接新节点。数字人可直接使用 example="digital-human"、relativePath="digital-human-host.ts"、placeNode={nodeTypeId:"digital-human",values:{engine:"host-video"}}。不要代替用户确认肖像或声音授权。
+先读 creator_extension_sdk。ctx.media.listModels("video") 查可用绑定，按能力传 firstFrameUrl 或 referenceImages，以及 referenceAudios、ratio、generate_audio。submitHostGeneration 审批后 waitForTask 取成片。普通视频不保证口型同步。缺少服务时按已核实的接口文档用 registerCloudProvider 注册，由用户在 API 配置页填写 Key，绝不在聊天或源码中索取或保存密钥。分别报告加载、放置、配置和实际生成结果。
 数字人、脚本拆分等可编程节点、自定义 Agent 工具、钩子、本地 FFmpeg/ComfyUI 处理器、导出器、媒体提供方使用 Pi 代码扩展。
 编写代码扩展前：先用 extension_list 查重，需要完整接口契约与示例时调用 creator_extension_sdk（不要用 marketplace_inspect 查代码扩展，marketplace_inspect 仅用于声明式市场包），修改已有扩展前先用 creator_extension_read 阅读源码。
 关键注册契约（registerNodeType 必填结构）：
@@ -427,9 +454,26 @@ export function createMarketplaceTools(context: MarketplaceToolContext): AgentTo
 			marketplaceTool(
 				context,
 				"creator_extension_write",
-				"写入项目扩展的完整 .ts、.js 或包内 package.json、README.md、skills/<名称>/SKILL.md，最多 512 KiB。写入后自动授信并立即热重载生效，直接返回加载状态、已注册能力与精确诊断。",
+				"content 填写项目扩展的完整 .ts、.js 或包内 package.json、README.md、skills/<名称>/SKILL.md，最多 512 KiB。也可改用 example=digital-human 加载内置示例。自动授信并热重载，可用 placeNode 同时放置节点，sourceNodeId 指定待迁移的静态节点。分别检查 loaded、placed 和 diagnostics。",
 				Type.Object(
-					{ relativePath: extensionPath, content: Type.String({ maxLength: 512 * 1024 }) },
+					{
+						relativePath: extensionPath,
+						content: Type.Optional(Type.String({ maxLength: 512 * 1024 })),
+						example: Type.Optional(Type.Literal("digital-human")),
+						placeNode: Type.Optional(
+							Type.Object(
+								{
+									nodeTypeId: Type.String({ minLength: 1, maxLength: 128 }),
+									sourceNodeId: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
+									moveOutputs: Type.Optional(Type.Boolean()),
+									values: Type.Optional(
+										Type.Record(Type.String(), Type.Union([Type.String(), Type.Number(), Type.Boolean()])),
+									),
+								},
+								{ additionalProperties: false },
+							),
+						),
+					},
 					{ additionalProperties: false },
 				),
 				"ext_write",

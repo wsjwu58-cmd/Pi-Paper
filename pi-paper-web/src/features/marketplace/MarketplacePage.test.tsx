@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { MarketplaceComponent, MarketplacePackage } from '@/desktop/desktop-bridge'
-import { ExtensionCards } from './CodeExtensions'
+import { ExtensionDetails, extensionEntries, filterExtensions } from './CodeExtensions'
 import { ComponentPreview, filterMarketplacePackages, PackageCard, UpdateConflictNotice } from './MarketplacePage'
 
 const example: MarketplacePackage = {
@@ -81,14 +81,21 @@ describe('marketplace discovery and previews', () => {
   })
 
   it('shows extension trust, escaped code, diagnostics and contribution counts', () => {
-    const html = renderToStaticMarkup(<ExtensionCards data={{
+    const entries = extensionEntries({
       extensions: (['changed', 'revoked', 'trusted', 'untrusted'] as const).map(status => ({
         extensionId: status, digest: 'f'.repeat(64), scope: 'project', status, sourcePreview: '<script>test</script>',
       })),
       contributions: { tools: [{ extensionId: 'trusted', name: 'hello' }], nodeTypes: [], canvasCommands: [],
         mediaProviders: [], mediaProcessors: [], exporters: [], hooks: [] },
-      diagnostics: [{ message: 'Invalid entry' }],
-    }} busy={false} trust={() => {}} revoke={() => {}} />)
+      diagnostics: [{ extensionId: 'changed', message: 'Invalid entry' }],
+    })
+    expect(filterExtensions(entries, 'workflow', 'HELLO').map(entry => entry.extensionId)).toEqual(['trusted'])
+    expect(filterExtensions(entries, 'all', 'script')).toEqual([])
+    expect(filterExtensions(entries, 'installed', '')).toHaveLength(4)
+    expect(entries.filter(entry => entry.problems.length).map(entry => entry.extensionId)).toEqual(['changed'])
+    const html = entries.map(entry => renderToStaticMarkup(
+      <ExtensionDetails entry={entry} busy={false} trust={() => {}} revoke={() => {}} />
+    )).join('')
     for (const text of ['代码已变更需重新信任', '已撤销', '已信任', '待信任', '工具 × 1', '信任并加载', '撤销信任', 'Invalid entry']) expect(html).toContain(text)
     expect(html).toContain('&lt;script&gt;')
   })

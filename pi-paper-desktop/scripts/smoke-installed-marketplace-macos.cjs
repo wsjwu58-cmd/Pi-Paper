@@ -238,13 +238,16 @@ async function selectComponents(cdp, names, total) {
   await button(cdp, '安装所选组件')
   await until(cdp, "document.querySelector('[role=status]')?.innerText.includes('已安装')")
 }
-async function clickComponent(cdp, name, action) {
-  const lookup = `(() => {
-    const aside = document.querySelector('aside[aria-label="插件组件"]')
-    const title = Array.from(aside?.querySelectorAll('p') || []).find(el => el.innerText.trim() === ${JSON.stringify(name)})
-    const candidate = title?.parentElement?.querySelector('button')
-    return candidate && !candidate.disabled && candidate.innerText.trim() === ${JSON.stringify(action)} ? candidate : null
-  })()`
+async function clickComponent(cdp, name, menu = 'selection') {
+  const insert = menu === 'insert'
+  if (insert) {
+    await button(cdp, '添加节点')
+  } else {
+    await until(cdp, "Boolean(document.querySelector('.react-flow__node.selected'))")
+    await cdp.evaluate("document.querySelector('.react-flow__node.selected').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); true")
+  }
+  const container = insert ? "document.querySelector('button[title=添加节点]').parentElement" : 'document'
+  const lookup = `[...${container}.querySelectorAll('[data-open=true] button')].find(b => !b.disabled && b.innerText.trim() === ${JSON.stringify(name)})`
   await until(cdp, `Boolean(${lookup})`)
   await cdp.evaluate(`(${lookup}).click(); true`)
 }
@@ -328,7 +331,7 @@ async function arrangeSelected(cdp, project, ids, component, direction, gap, cap
     direction === '横向' ? { x: originX + extent + gap, y: originY } : { x: originX, y: originY + extent + gap },
   ]
   arrangeDetail = 'click-component'
-  await clickComponent(cdp, component, '应用到选中节点')
+  await clickComponent(cdp, component)
   arrangeDetail = 'wait-confirmation'
   await until(cdp, `document.querySelector('[role=dialog][aria-label="确认应用预设"]')?.innerText.includes(${JSON.stringify(`将${direction}排列所选的 2 个节点`)})`)
   for (const [index, node] of ordered.entries()) {
@@ -590,9 +593,7 @@ async function main() {
     stage = 'apply-original-canvas'
     await button(cdp, '返回画布')
     await until(cdp, "location.pathname.startsWith('/canvas/') && Boolean(document.querySelector('[data-testid=mcp-canvas-page] .react-flow'))")
-    await button(cdp, '插件组件')
-    await until(cdp, "document.querySelector('aside[aria-label=插件组件]')?.innerText.includes('商品主图三案')")
-    await button(cdp, '插入', true)
+    await clickComponent(cdp, '商品主图三案', 'insert')
     await until(cdp, `window.vibepaperDesktop.loadCanvas(${JSON.stringify(project.projectId)}, ${JSON.stringify(project.canvasId)}).then(c => c.nodes.length === 7 && c.edges.length === 6)`)
     const originalFingerprint = await graph(cdp, project)
     await until(cdp, "document.querySelectorAll('.react-flow__node').length === 7 && document.querySelectorAll('.react-flow__edge').length === 6")
@@ -689,8 +690,7 @@ async function main() {
     report.checks.skill = { installed: true, source: 'marketplace', selectableInAgent: true }
     stage = 'marketplace-asset-import'
     assert.deepEqual(await cdp.evaluate(`window.vibepaperDesktop.listAssets(${JSON.stringify(project.projectId)})`), [])
-    await button(cdp, '插件组件')
-    await clickComponent(cdp, '中性灰棚拍背景', '导入画布')
+    await clickComponent(cdp, '中性灰棚拍背景', 'insert')
     await until(cdp, `window.vibepaperDesktop.loadCanvas(${JSON.stringify(project.projectId)}, ${JSON.stringify(project.canvasId)}).then(canvas => canvas.nodes.length === 8 && canvas.nodes.filter(n => n.data?.node?.params?.assetId).length === 1)`)
     let afterImport = await canvasDetails(cdp, project)
     const source = afterImport.nodes.find(node => node.assetId)
@@ -708,7 +708,7 @@ async function main() {
     stage = 'crop-marketplace-source'
     await until(cdp, `Boolean(document.querySelector(${JSON.stringify(`.react-flow__node[data-id="${sourceId}"]`)}))`)
     await cdp.evaluate(`document.querySelector(${JSON.stringify(`.react-flow__node[data-id="${sourceId}"]`)}).click(); true`)
-    await clickComponent(cdp, '四宫格裁剪', '打开工具')
+    await clickComponent(cdp, '四宫格裁剪')
     await until(cdp, "Boolean(document.querySelector('img[alt=待裁剪图片]')?.naturalWidth && document.querySelector('button[aria-label=确认裁剪]:not(:disabled)'))")
     requireCheck(await cdp.evaluate("Array.from(document.querySelectorAll('button')).some(b => b.innerText.trim() === '四宫格' && b.getAttribute('aria-pressed') === 'true')"))
     await capture(cdp, '08-crop-preview.png')
@@ -751,12 +751,10 @@ async function main() {
     await capture(cdp, '09-crop-result.png')
     report.checks.crop = { mode: 'four', outputCount: 4, sizes: expectedSizes, sourceUnchanged: true, allAssetsReadable: true, grouped: true }
     stage = 'arrange-selection'
-    await cdp.evaluate("document.querySelector('aside[aria-label=插件组件] button[aria-label=关闭]').click(); true")
     const textNodes = baseline.nodes.filter(node => node.type === 'text').sort((a, b) => a.position.y - b.position.y)
     assert.equal(textNodes.length, 3)
     const selectedIds = textNodes.slice(0, 2).map(node => node.id)
     await selectTwoNodes(cdp, selectedIds)
-    await button(cdp, '插件组件')
     stage = 'arrange-horizontal'
     await arrangeSelected(cdp, project, selectedIds, '横向排列', '横向', 28,
       () => capture(cdp, '10-horizontal-confirmation.png'), () => capture(cdp, '10-horizontal-after.png'))

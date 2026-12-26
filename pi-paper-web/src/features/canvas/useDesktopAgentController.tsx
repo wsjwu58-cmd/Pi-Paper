@@ -15,8 +15,8 @@ import {
 } from './agentEventEnvelope'
 import { isActionableConfirmation } from './confirmationState'
 import type { AgentChatMsg, AgentConfirmation } from './agentTypes'
-import type { DesktopAgentMessage, DesktopAgentModelCatalog, DesktopAgentRoleBinding, DesktopAgentRoleOption, DesktopAgentSession, DesktopAgentSkill, DesktopProviderModel } from '@/desktop/desktop-bridge'
-import type { ModelInfo, SkillView } from '@/lib/types'
+import type { DesktopAgentMessage, DesktopAgentModelCatalog, DesktopAgentRoleBinding, DesktopAgentRoleOption, DesktopAgentSession, DesktopAgentSkill, AgentThinkingLevel } from '@/desktop/desktop-bridge'
+import type { SkillView } from '@/lib/types'
 import { useCanvasStore } from './canvasStore'
 import { nodeReferencesForComposer, refFromNode, type ComposerRef } from './agentNodeReferences'
 
@@ -46,18 +46,6 @@ function toSkillView(skill: DesktopAgentSkill): SkillView {
     category: skill.category,
     version: skill.version,
     enabled: skill.enabled,
-  }
-}
-
-function toAgentPickerModel(model: DesktopProviderModel): ModelInfo {
-  return {
-    id: model.id,
-    name: model.id,
-    modelType: model.modelType,
-    displayName: model.displayName,
-    provider: model.providerId,
-    enabled: true,
-    basePrice: 0,
   }
 }
 
@@ -148,10 +136,13 @@ export function useDesktopAgentController({
     return () => { live = false }
   }, [projectId, activeSessionId])
 
-  const agentModelOptions = (agentModelCatalog?.models ?? []).map(toAgentPickerModel)
+  const [effortByModel, setEffortByModel] = useState<Record<string, AgentThinkingLevel | undefined>>({})
   const providerNames = agentModelCatalog?.providerNames ?? {}
   const selectedAgentModel = agentModelCatalog?.models.find((model) => model.id === selectedModelId)
   const selectedModelAvailable = selectedAgentModel !== undefined
+  const requestedEffort = effortByModel[selectedModelId]
+  const thinkingLevel = requestedEffort && selectedAgentModel?.thinkingLevels?.includes(requestedEffort)
+    ? requestedEffort : undefined
 
   const loadSkills = useCallback(async (sessionId?: string | null) => {
     if (!bridge || !projectId) {
@@ -262,6 +253,7 @@ export function useDesktopAgentController({
     activeRunSessionIdRef.current = null
     setSessions([])
     setActiveSessionId(null)
+    setEffortByModel({})
     setMessages([])
     setError('')
     sendingRef.current = false
@@ -590,6 +582,7 @@ export function useDesktopAgentController({
           canvasVersion: currentCanvas.canvas.version,
           sessionId,
           modelId: selectedModelId,
+          ...(thinkingLevel && { thinkingLevel }),
           content,
           selectedNodeIds,
           selectedSkillId: input?.selectedSkillId,
@@ -633,7 +626,7 @@ export function useDesktopAgentController({
       return false
     }
   }, [canvasId, draft, flushCanvas, loadSession, loadSkills, messages, projectId, refreshSessions,
-    selectedModelAvailable, selectedModelId, sessions])
+    selectedModelAvailable, selectedModelId, sessions, thinkingLevel])
 
   const onSend = useCallback(async () => {
     await sendWithReferences({ selectedNodeIds: [] })
@@ -747,7 +740,9 @@ export function useDesktopAgentController({
     configured: selectedModelAvailable,
     modelLabel: selectedAgentModel?.displayName
       ?? (selectedModelId ? uiText("{0}（当前不可用）", { 0: selectedModelId }) : uiText("选择 Agent 模型")),
-    modelOptions: agentModelOptions,
+    modelOptions: agentModelCatalog?.models,
+    thinkingLevel,
+    onSelectThinkingLevel: level => setEffortByModel(previous => ({ ...previous, [selectedModelId]: level })),
     selectedModelId,
     providerNames,
     onSelectModel: onSelectAgentModel,

@@ -92,10 +92,6 @@ async function reopenCanvas(ctx) {
     && state.activeCanvas?.projectId === ${JSON.stringify(project.projectId)} && state.activeCanvas?.canvasId === ${JSON.stringify(project.canvasId)})`, 10_000)
   assert.equal(await cdp.evaluate("document.body.innerText.includes('MCP 画布同步未就绪，请重新打开画布。')"), false)
 }
-async function openPanel(ctx) {
-  if (!await ctx.cdp.evaluate("Boolean(document.querySelector('aside[aria-label=插件组件]'))")) await ctx.helpers.button(ctx.cdp, '插件组件')
-  await ctx.helpers.until(ctx.cdp, "Boolean(document.querySelector('aside[aria-label=插件组件]'))")
-}
 async function closeDialog(ctx) {
   const selector = '[role="dialog"][aria-label="导出分镜表"]'
   await ctx.helpers.until(ctx.cdp, `Boolean(document.querySelector(${JSON.stringify(selector)}))`)
@@ -103,8 +99,7 @@ async function closeDialog(ctx) {
   await ctx.helpers.until(ctx.cdp, `!document.querySelector(${JSON.stringify(selector)})`)
 }
 async function openDialog(ctx) {
-  await openPanel(ctx)
-  await ctx.helpers.clickComponent(ctx.cdp, '分镜表', '导出选区')
+  await ctx.helpers.clickComponent(ctx.cdp, '分镜表')
   await ctx.helpers.until(ctx.cdp, "Boolean(document.querySelector('[role=dialog][aria-label=导出分镜表]'))")
 }
 async function selectSingle(ctx, nodeId) {

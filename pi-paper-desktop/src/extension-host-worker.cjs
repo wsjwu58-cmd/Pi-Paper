@@ -1,5 +1,6 @@
 const { createJiti } = require('jiti')
 const api = require('@vibepaper/extension-api')
+const { cloudDeclaration } = require('../../pi-main/packages/ai/src/media/extension-cloud.ts')
 const { inspectExtension } = require('./extension-discovery.cjs')
 
 const typebox = require('typebox')
@@ -17,6 +18,7 @@ const registrations = {
   registerCanvasCommand: ['canvasCommands', 'executeCommand'],
   registerExporter: ['exporters', 'executeExporter'],
   registerMediaProvider: ['mediaProviders', 'invokeMediaProvider'],
+  registerCloudProvider: ['cloudProviders'],
   registerMediaProcessor: ['mediaProcessors', 'invokeMediaProcessor'],
   registerPanel: ['panels'],
 }
@@ -43,6 +45,10 @@ function registry(extensionId) {
       const key = group === 'tools' ? 'name' : 'id'
       const item = JSON.parse(JSON.stringify(metadata))
       const id = item?.[key]
+      if (group === 'cloudProviders') {
+        if (execute !== undefined) throw new Error('registerCloudProvider accepts data only')
+        cloudDeclaration(item)
+      }
       if (typeof id !== 'string' || !id.trim() || items.some(other => other[key] === id)) {
         throw new Error('Invalid or duplicate ' + group + ' identifier')
       }
@@ -171,7 +177,7 @@ async function dispatch({ id, method, payload }, signal) {
   const execute = handlers.get(extensionId)?.get(method + ':' + key)
   if (!execute) throw new Error('Unknown extension contribution: ' + key)
   const ctx = context(id, extensionId, signal)
-  if (method === 'executeNode') return execute({ ...ctx, params, inputs })
+  if (method === 'executeNode') return execute({ ...ctx, nodeId: payload.nodeId, params, inputs })
   return execute(params, ctx)
 }
 

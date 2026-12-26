@@ -252,3 +252,82 @@ test('a bundled creator turn writes through Main, then a standard turn calls a t
     await store.close()
   }
 })
+
+test('creator loads bundled digital human and places a migrated, executable node without granting consent', async t => {
+  const { call, host, directory } = await fixture(t)
+  const { placeExtensionNode } = require('../dist/creator-runtime.cjs')
+  const store = require('../src/project-store.cjs').createLocalProjectStore()
+  const { project: { projectId, canvasId }, directory: projectDir } = await store.createProject(directory, 'test-canvas')
+  t.after(() => store.close())
+  const values = { script: '这是一段台词', aspect: '16:9', voice: 'v1', avatar: 'a1', consent: '已确认' }
+  const snapshot = { name: '数字人', data: { schemaVersion: 1, baseType: 'video',
+    promptTemplate: Object.keys(values).map(k => '{{' + k + '}}').join(' '),
+    fields: Object.keys(values).map(id => ({ id, label: id, kind: 'text', default: '' })) } }
+  const marketplace = require('../src/marketplace.cjs').createMarketplaceService(path.join(directory, 'test-user'))
+  const pkg = await marketplace.saveNodeDefinition(projectDir, snapshot)
+  const componentId = pkg.components[0].id
+  await marketplace.install(projectDir, pkg.id, [componentId])
+  const nodeDefinition = { snapshot, values, ref: { packageId: pkg.id, componentId, version: pkg.version,
+    digest: require('../src/node-definition.cjs').definitionDigest(snapshot) } }
+  const { node: old } = await store.createNode({ projectId, canvasId, type: 'video', expectedVersion: 0,
+    idempotencyKey: 'static', params: { nodeDefinition } })
+  const initial = await store.loadCanvas(projectId, canvasId)
+  await store.saveCanvas({ projectId, canvasId, expectedVersion: initial.version,
+    nodes: [...initial.nodes, ...['image', 'audio', 'text', 'video', 'video'].map((type, i) => ({
+      type, id: String(i), position: { x: i * 450, y: 20 }, data: { params: {} } }))],
+    edges: [...[0, 1, 2, 3].map(i => ({ id: 'e' + i, source: String(i), target: old.id })),
+      { id: 'out', source: old.id, target: '4' }],
+  })
+  const canvas = await store.loadCanvas(projectId, canvasId)
+  const input = { relativePath: 'digital-human-host.ts', example: 'digital-human', expectedVersion: canvas.version,
+    placeNode: { nodeTypeId: 'digital-human', sourceNodeId: old.id, moveOutputs: true, values: { engine: 'host-video' } } }
+  const place = async (def, placement, snapshot, check) => {
+    await check()
+    assert.equal(snapshot, host.peekSnapshot(directory))
+    const { node, edges, skipped, moved, existing } = placeExtensionNode(canvas, def, placement, 'operation-1')
+    const custom = node.data.params.customNode
+    assert.equal(custom.extensionId, 'project:digital-human-host.ts')
+    assert.equal(custom.values.engine, 'host-video')
+    assert.equal(custom.values.script, values.script)
+    assert.equal(custom.values.ratio, values.aspect)
+    assert.equal(custom.values.voiceId, values.voice)
+    assert.equal(custom.values.avatarId, values.avatar)
+    assert.equal(custom.values.consentConfirmed, false)
+    assert.deepEqual(edges.map(e => e.targetHandle), ['avatar', 'audio', 'script'])
+    assert.ok(edges.every(e => e.target === node.id))
+    assert.deepEqual(skipped, ['e3'])
+    assert.throws(() => placeExtensionNode(canvas, def, { ...placement, values: { consentConfirmed: true } }, 'bad'), /INVALID_NODE_FIELD/)
+    await store.saveCanvas({ projectId, canvasId, expectedVersion: canvas.version, idempotencyKey: 'operation-1',
+      nodes: [...canvas.nodes, node], edges: [...existing, ...edges] })
+    const saved = await store.loadCanvas(projectId, canvasId)
+    assert.equal(saved.nodes.length, 7)
+    assert.deepEqual(moved, ['out'])
+    assert.equal(saved.edges.find(e => e.id === 'out').data.edge.sourceNodeId, node.id)
+    assert.equal(canvas.edges.find(e => e.id === 'out').source, old.id)
+    assert.equal(saved.edges.filter(e => e.target === node.id && e.data.valid).length, 3)
+    assert.throws(() => placeExtensionNode(saved, def, placement, 'retry'), /ALREADY_MIGRATED/)
+    return { placed: true, nodeId: node.id }
+  }
+  await assert.rejects(call('ext_write', input, 'standard', { place }), /PERMISSION_DENIED/)
+  const receipt = await call('ext_write', input, 'creator', { place })
+  assert.deepEqual(receipt.diagnostics, [])
+  assert.equal(receipt.loaded, true)
+  assert.equal(receipt.placed, true, receipt.placementError)
+  assert.deepEqual(canvas.nodes.find(n => n.id === old.id).data.params.nodeDefinition.values, values)
+})
+
+test('project cloud registrations load as data and reject credentials with a diagnostic', async t => {
+  const { call, host } = await fixture(t)
+  const spec = { id: 'avatar', title: 'Avatar', origin: 'https://api.example.com', auth: 'x-api-key',
+    modality: 'video', model: 'avatar', path: '/v1/videos', body: { text: '$prompt' }, urlPath: 'data.url' }
+  const write = config => call('ext_write', { relativePath: 'cloud.ts',
+    content: 'export default vp => vp.registerCloudProvider(' + JSON.stringify(config) + ')' })
+  const receipt = await write(spec)
+  assert.equal(receipt.loaded, true)
+  assert.equal(receipt.contributions.cloudProviders[0].id, spec.id)
+  assert.deepEqual((await host.getSnapshot()).cloudProviders, [{ ...spec, extensionId: receipt.extensionId }])
+  const invalid = await write({ ...spec, body: { text: '$prompt', apiKey: 'forbidden' } })
+  assert.equal(invalid.loaded, false)
+  assert.match(invalid.diagnostics[0].message, /密钥/)
+  assert.deepEqual((await host.getSnapshot()).cloudProviders, [])
+})

@@ -4,6 +4,15 @@ const { pathToFileURL } = require('node:url')
 const path = require('node:path')
 const importSource = (name) => import(pathToFileURL(path.join(__dirname, '../../pi-main/packages/ai/src/media', name)).href)
 
+test('Agent thinking controls only offer distinct, supported levels from the selected binding', async () => {
+  const { getOfficialThinkingLevels } = await importSource('official-text-models.ts')
+  assert.deepEqual(getOfficialThinkingLevels('google', 'gemini-3.8-flash'), ['low', 'medium', 'high'])
+  assert.deepEqual(getOfficialThinkingLevels('zhipu', 'glm-5.3'), ['low', 'high', 'xhigh'])
+  assert.deepEqual(getOfficialThinkingLevels('moonshot', 'kimi-k2.7-code'), [])
+  assert.deepEqual(getOfficialThinkingLevels('deepseek', 'deepseek-flash'), [])
+  assert.deepEqual(getOfficialThinkingLevels('unknown', 'gemini-3.8-flash'), [])
+})
+
 test('official text catalog resolves exact provider protocol and reasoning metadata', async () => {
   const { OFFICIAL_TEXT_MODELS } = await importSource('official-text-models.ts')
   const { resolveOfficialTextModel } = await importSource('official-text.ts')

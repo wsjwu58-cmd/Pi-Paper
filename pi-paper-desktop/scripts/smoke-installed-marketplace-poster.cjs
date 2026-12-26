@@ -146,8 +146,7 @@ async function runPoster(context) {
     await checkTasksAndMcp(cdp, project.projectId)
 
     posterStage = 'import-source'
-    if (!await cdp.evaluate("Boolean(document.querySelector('aside[aria-label=插件组件]'))")) await button(cdp, '插件组件')
-    await clickComponent(cdp, '中性灰棚拍背景', '导入画布')
+    await clickComponent(cdp, '中性灰棚拍背景', 'insert')
     const oldIds = initial.nodes.map((node) => node.id)
     await until(cdp, `${canvasExpression(project)}.then(c => c.nodes.length === ${initial.nodes.length + 1} && c.nodes.some(n => !${JSON.stringify(oldIds)}.includes(n.id) && n.type === 'image' && n.data?.node?.params?.assetId))`)
     const imported = await graph(cdp, project)
@@ -185,7 +184,7 @@ async function runPoster(context) {
     assert.equal(editedSource.data.node.prompt, SOURCE_PROMPT)
     await checkTasksAndMcp(cdp, project.projectId)
     posterStage = 'open-poster'
-    await clickComponent(cdp, '商品标题海报', '编辑海报')
+    await clickComponent(cdp, '商品标题海报')
     await until(cdp, `Boolean(document.querySelector(${JSON.stringify(DIALOG)}))`)
     await until(cdp, `Array.from(document.querySelectorAll(${JSON.stringify(`${DIALOG} button`)})).some(b => !b.disabled && b.innerText.trim() === '生成 PNG 并添加到画布')`)
 
@@ -222,10 +221,6 @@ async function runPoster(context) {
     await fs.writeFile(path.join(outDir, 'poster-result.png'), posterBytes, { flag: 'wx', mode: 0o600 })
     assert.deepEqual(await canvasDetails(cdp, project).then((value) => value.nodes.length), initial.nodes.length + 2)
     await checkTasksAndMcp(cdp, project.projectId)
-    if (await cdp.evaluate("Boolean(document.querySelector('aside[aria-label=插件组件]'))")) {
-      await cdp.evaluate("document.querySelector('aside[aria-label=插件组件] button[aria-label=关闭]').click(); true")
-      await until(cdp, "!document.querySelector('aside[aria-label=插件组件]')")
-    }
     await capture(cdp, 'poster-canvas.png')
     return expected
   } catch (error) {
@@ -248,9 +243,6 @@ async function verifyPoster(context, expected) {
     assert.equal(crypto.createHash('sha256').update(savedEvidence).digest('hex'), expected.posterMetadata.sha256)
     await checkTasksAndMcp(cdp, project.projectId)
     posterStage = 'reopen-editor'
-    if (await cdp.evaluate("Boolean(document.querySelector('aside[aria-label=插件组件]'))")) {
-      await cdp.evaluate("document.querySelector('aside[aria-label=插件组件] button[aria-label=关闭]').click(); true")
-    }
     await selectSource(cdp, expected.sourceId, until)
     const editButton = `${selectedNodeExpression(expected.sourceId)}?.querySelector('button[title="编辑海报"]')`
     await until(cdp, `Boolean(${editButton})`)

@@ -9,10 +9,13 @@ import { generateOfficialVideo } from "./official-videos.ts";
 import type { OfficialGenerationInput, OfficialGenerationOptions, OfficialGenerationResult } from "./types.ts";
 
 export { getOfficialProviderCatalog, OFFICIAL_TARGET_COUNTS } from "./catalog.ts";
+export { cloudBinding, executeCloudGeneration } from "./extension-cloud.ts";
 export { OfficialProviderError } from "./http.ts";
 export { generateOfficialAudio } from "./official-audio.ts";
 export { generateOfficialImage } from "./official-images.ts";
 export { resolveOfficialTextModel } from "./official-text.ts";
+export { getOfficialThinkingLevels } from "./official-text-models.ts";
+export { SEEDANCE_20_MODELS } from "./official-video-seedance-20.ts";
 export { generateOfficialVideo } from "./official-videos.ts";
 export type {
 	OfficialGenerationInput,

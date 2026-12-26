@@ -138,7 +138,8 @@ export function buildSeedance20Request(input: OfficialGenerationInput): Seedance
 	const content: Array<Record<string, unknown>> = [{ type: "text", text: withExplicitStyleAndCamera(prompt, params) }];
 	for (const reference of images) {
 		const url = normalizeReference(reference, "image", referenceBytes);
-		content.push({ type: "image_url", image_url: { url }, ...(reference.role ? { role: reference.role } : {}) });
+		const role = reference.role === "reference" ? "reference_image" : reference.role;
+		content.push({ type: "image_url", image_url: { url }, ...(role ? { role } : {}) });
 	}
 	for (const reference of videos) {
 		const url = normalizeReference(reference, "video", referenceBytes);

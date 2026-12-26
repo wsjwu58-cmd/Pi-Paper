@@ -51,11 +51,8 @@ const BRAND_ICON_URL: Partial<Record<ModelBrand, string>> = {
 const DESKTOP_BRAND_ICON_URL: Partial<Record<ModelBrand, string>> = {
   zhipu: '/provider-icons/zhipu.png',
   agnes: '/provider-icons/agnes.png',
-  anthropic: '/provider-icons/anthropic.ico',
   deepseek: '/provider-icons/deepseek.ico',
   openai: '/provider-icons/openai.svg',
-  google: '/provider-icons/google.ico',
-  xai: '/provider-icons/xai.ico',
   minimax: '/provider-icons/minimax.ico',
   elevenlabs: '/provider-icons/elevenlabs.svg',
   fish: '/provider-icons/fish-audio.ico',
@@ -235,6 +232,34 @@ function BeanIcon({ size, className }: { size: number; className?: string }) {
   )
 }
 
+// The bundled favicons for these brands have opaque tiles. Use transparent
+// vector marks so edges stay crisp even on a tinted or hovered surface.
+function vectorMark(brand: ModelBrand) {
+  switch (brand) {
+    case 'google': return (
+      <svg viewBox="0 0 24 24" className="size-full" aria-hidden>
+        <path fill="#4285f4" d="M23.5 12.26c0-.82-.07-1.6-.21-2.35H12v4.45h6.45a5.5 5.5 0 0 1-2.4 3.65v3.01h3.88c2.27-2.09 3.57-5.17 3.57-8.76Z" />
+        <path fill="#34a853" d="M12 24c3.24 0 5.96-1.07 7.94-2.98l-3.88-3.01A7.1 7.1 0 0 1 12 19.17c-3.13 0-5.78-2.11-6.73-4.96H1.26v3.1A12 12 0 0 0 12 24Z" />
+        <path fill="#fbbc05" d="M5.27 14.21A7.2 7.2 0 0 1 4.9 12c0-.77.13-1.52.37-2.21V6.68H1.26a11.93 11.93 0 0 0 0 10.64Z" />
+        <path fill="#ea4335" d="M12 4.83c1.76 0 3.34.61 4.58 1.79L20 3.2A11.53 11.53 0 0 0 12 0 12 12 0 0 0 1.26 6.68l4.01 3.11A7.12 7.12 0 0 1 12 4.83Z" />
+      </svg>
+    )
+    case 'anthropic': return (
+      <svg viewBox="0 0 24 24" className="size-full" fill="#df7950" aria-hidden>
+        {[0, 27, 59, 88, 118, 151, 178, 209, 239, 270, 301, 331].map((angle, i) =>
+          <path key={angle} transform={`rotate(${angle} 12 12)`}
+            d={i % 2 ? 'M11 12 10.7 1.3Q11.2.1 12.5.8L13 12.5Z' : 'M11 12.5 11.3.8Q11.8-.1 13 .7L13 12.5Z'} />)}
+      </svg>
+    )
+    case 'xai': return (
+      <svg viewBox="0 0 44 44" className="size-full" fill="currentColor" aria-hidden>
+        <path d="M0 33.5Q15.8 15.5 43.5 10.2L39 14Q17 20 8 33.5Z M3 16h6l5.7 4-5 2.8Z M24 25l4.2-2.8 14 11.3h-6.3Z M19 27l3.1-2.2 10 8.7H26l-1.8-1.8H13l3.2-3h5.4Z" />
+      </svg>
+    )
+    default: return null
+  }
+}
+
 export function ModelBrandIcon({
   model,
   size = 18,
@@ -257,44 +282,30 @@ export function ModelBrandIcon({
   const meta = BRAND_META[brand]
   const font = Math.max(8, Math.round(size * 0.42))
   const iconUrl = preferImage ? resolveModelIconUrl(model) : null
-  const [imgFailed, setImgFailed] = useState(false)
+  const [failedUrl, setFailedUrl] = useState<string | null>(null)
   const title = typeof model === 'string' ? model : model.displayName || model.name
 
   if (desktop) {
     const desktopBrand = resolveDesktopModelBrand(model)
     const desktopIconUrl = preferImage ? DESKTOP_BRAND_ICON_URL[desktopBrand] : null
-    if (desktopIconUrl && !imgFailed) {
-      return (
-        <span
-          className={`vp-brand-mark inline-flex shrink-0 items-center justify-center overflow-hidden rounded-md border border-black/10 bg-white p-0.5 ${className}`}
-          style={{ width: size, height: size }}
-          title={uiText(title)}
-          aria-hidden
-        >
-          <img
-            alt=""
-            src={desktopIconUrl}
-            className="size-full object-contain"
-            onError={() => setImgFailed(true)}
-          />
-        </span>
-      )
-    }
-
     const SymbolIcon = symbol === 'settings' ? Settings2 : ImageIcon
+    const mark = preferImage && vectorMark(desktopBrand)
     return (
       <span
-        className={`inline-flex shrink-0 items-center justify-center rounded-md bg-[#f0eef8] text-[#6d55c9] ${className}`}
+        className={`vp-brand-mark inline-flex shrink-0 items-center justify-center ${className}`}
+        data-brand={desktopBrand}
         style={{ width: size, height: size }}
         title={uiText(title)}
         aria-hidden
       >
-        <SymbolIcon size={Math.max(12, Math.round(size * 0.58))} strokeWidth={1.8} />
+        {mark || (desktopIconUrl && failedUrl !== desktopIconUrl
+          ? <img alt="" src={desktopIconUrl} className="size-full object-contain" onError={() => setFailedUrl(desktopIconUrl)} />
+          : <SymbolIcon size={size} strokeWidth={1.8} />)}
       </span>
     )
   }
 
-  if (iconUrl && !imgFailed) {
+  if (iconUrl && failedUrl !== iconUrl) {
     return (
       <span
         className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded ${className}`}
@@ -306,7 +317,7 @@ export function ModelBrandIcon({
           alt=""
           src={iconUrl}
           className="size-full object-contain"
-          onError={() => setImgFailed(true)}
+          onError={() => setFailedUrl(iconUrl)}
         />
       </span>
     )

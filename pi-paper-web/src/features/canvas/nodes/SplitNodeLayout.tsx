@@ -1,8 +1,8 @@
 import { t as uiText, useUiLanguage } from '@/lib/i18n'
 import { useRef, type ReactNode } from 'react'
 import { Handle, Position } from '@xyflow/react'
-import type { LucideIcon } from 'lucide-react'
 import { ArrowUpFromLine } from 'lucide-react'
+import type { NodeIconComponent } from './NodeTypeIcons'
 import type { NodePayload } from '@/lib/types'
 import { sid } from '@/lib/ids'
 import { statusBadge } from './NodeShell'
@@ -37,7 +37,7 @@ export function SplitNodeLayout({
   busy: boolean
   accentColor: string
   label: string
-  icon: LucideIcon
+  icon: NodeIconComponent
   topContent: ReactNode
   topUpload?: {
     accept: string
@@ -49,8 +49,8 @@ export function SplitNodeLayout({
   extra?: ReactNode
   topMinHeight?: string
   topMinHeightCollapsed?: string
-  /** Media outputs size the node from the media's own aspect ratio. */
-  mediaFrame?: 'natural'
+  /** Media outputs size the node from the media's own aspect ratio; 'fill' renders a flush placeholder card. */
+  mediaFrame?: 'natural' | 'fill'
   /** Optional compact card width; selected cards retain their editor width. */
   collapsedWidth?: number
   /** A real queued/running task from the node task feed. */
@@ -80,21 +80,29 @@ export function SplitNodeLayout({
     : null
   const showLegacyBusy = !cropEditing && busy && generationTaskStatus === undefined && !progressStatus
 
+  const showStatusBadge = expanded || ['queued', 'running', 'failed'].includes(nodeExecutionStatus)
+  const displayTitle =
+    custom?.title
+    ?? (typeof node.params.title === 'string' && node.params.title.trim() ? node.params.title.trim() : undefined)
+    ?? (typeof node.params.name === 'string' && node.params.name.trim() ? node.params.name.trim() : undefined)
+    ?? uiText(readNodeDefinition(node.params.nodeDefinition)?.snapshot.name ?? label)
+
   return (
     <div
       ref={shellRef}
       className={`vp-node-shell relative flex flex-col items-center ${arrivalClass}`}
       style={{ width: expanded ? 440 : collapsedWidth }}
     >
-      <SoftCollapse open={expanded} className="w-full">
-        <div className="mb-1.5 flex items-center justify-center gap-1.5 text-[11px] font-semibold text-[#8e8e93]">
-          <Icon size={12} />
-          <span>{custom?.title ?? uiText(readNodeDefinition(node.params.nodeDefinition)?.snapshot.name ?? label)}</span>
-          <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${badge.cls}`}>{uiText(badge.text)}</span>
-        </div>
-      </SoftCollapse>
-
       <div className="vp-node-preview relative" style={{ width: cropEditing ? '100%' : expanded ? 240 : collapsedWidth }}>
+        <div className="mb-1.5 flex items-center gap-1.5 px-0.5 text-[12px] font-medium text-[#8e8e93]">
+          <Icon size={14} className="shrink-0" />
+          <span className="truncate">{displayTitle}</span>
+          {showStatusBadge && (
+            <span className={`ml-auto shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${badge.cls}`}>
+              {uiText(badge.text)}
+            </span>
+          )}
+        </div>
         <div
           className={`relative w-full ${cropEditing ? 'overflow-visible' : 'overflow-hidden'} rounded-[16px] bg-white shadow-[0_8px_28px_rgba(15,23,42,0.10)] ring-1 ${ringCls}`}
           style={{ outline: node.status === 'running' ? `2px solid ${accentColor}` : undefined }}
@@ -149,11 +157,13 @@ export function SplitNodeLayout({
             )}
             <div
               className={
-                mediaFrame
+                mediaFrame === 'natural'
                   ? `relative flex w-full items-start justify-center ${cropEditing ? 'overflow-visible' : 'overflow-hidden'}`
-                  : progressStatus
-                    ? 'relative flex aspect-video w-full min-h-[120px] max-h-none items-start justify-center overflow-hidden'
-                    : `relative flex ${expanded ? topMinHeight : topMinHeightCollapsed} max-h-[120px] items-start justify-center overflow-hidden`
+                  : mediaFrame === 'fill'
+                    ? 'relative flex w-full items-center justify-center overflow-hidden'
+                    : progressStatus
+                      ? 'relative flex aspect-video w-full min-h-[120px] max-h-none items-start justify-center overflow-hidden'
+                      : `relative flex ${expanded ? topMinHeight : topMinHeightCollapsed} max-h-[160px] items-start justify-center overflow-hidden`
               }
             >
               {topContent}

@@ -21,18 +21,60 @@ export type ExtensionLifecycleEvent = (typeof lifecycleEvents)[number];
 export const hostMethods = {
 	canvas: ["getSnapshot", "getSelection", "executeCommand"],
 	assets: ["list", "get", "importFile"],
-	media: ["submitHostGeneration", "getTask"],
+	media: ["listModels", "submitHostGeneration", "getTask", "waitForTask"],
 	ui: ["notify", "confirm", "select", "input", "form"],
 } as const;
 type HostService<K extends keyof typeof hostMethods> = {
 	[M in (typeof hostMethods)[K][number]]: (...args: JsonValue[]) => Promise<JsonValue>;
 };
+type Modality = "text" | "image" | "video" | "audio";
+export type HostModelBinding = {
+	id: string;
+	displayName: string;
+	providerId: string;
+	providerName: string;
+	providerType: "cloud" | "local";
+	modality: Modality;
+	inputModes: Modality[];
+	supportedResolutions: string[];
+	ratios: string[];
+	fields: string[];
+	supportsGenerateAudio: boolean;
+	supportsInlineAudio: boolean;
+};
+export type HostGenerationTask = {
+	taskId: string;
+	status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+	modality: Modality | "compose";
+	outputFilePath?: string;
+	mimeType?: string;
+	outputText?: string;
+	errorCode?: string;
+	errorMessage?: string;
+};
+export interface ExtensionMediaService {
+	listModels(modality?: Modality): Promise<{ bindings: HostModelBinding[] }>;
+	submitHostGeneration(input: {
+		nodeId?: string;
+		modality: Modality;
+		providerType: "cloud" | "local";
+		providerId: string;
+		modelId: string;
+		prompt: string;
+		parameters?: Params;
+	}): Promise<HostGenerationTask>;
+	getTask(task: string | { taskId: string }): Promise<HostGenerationTask>;
+	waitForTask(
+		task: string | { taskId: string },
+		options?: { timeoutMs?: number; pollIntervalMs?: number },
+	): Promise<HostGenerationTask>;
+}
 export interface ExtensionContext {
 	readonly projectDir: string | null;
 	readonly extensionId: string;
 	readonly canvas: HostService<"canvas">;
 	readonly assets: HostService<"assets">;
-	readonly media: HostService<"media">;
+	readonly media: ExtensionMediaService;
 	readonly ui: HostService<"ui">;
 	readonly signal: AbortSignal;
 }
@@ -77,7 +119,7 @@ export interface ExtensionNodeTypeDefinition extends Contribution {
 	baseType: BaseType;
 	ports: { inputs: PortDef[]; outputs: PortDef[] };
 	schema: Schema;
-	execute(ctx: ExtensionContext & { inputs: Params; params: Params }): MaybePromise<Result>;
+	execute(ctx: ExtensionContext & { nodeId: string; inputs: Params; params: Params }): MaybePromise<Result>;
 }
 export type RegisteredExtensionNodeType = Registered<ExtensionNodeTypeDefinition>;
 
@@ -100,6 +142,23 @@ export interface ExtensionMediaProviderDefinition extends Contribution {
 }
 export type RegisteredExtensionMediaProvider = Registered<ExtensionMediaProviderDefinition>;
 
+export interface ExtensionCloudProvider extends Contribution {
+	origin: string;
+	auth: "bearer" | "x-api-key" | "api-key";
+	modality: "video" | "image" | "audio";
+	model: string;
+	path: string;
+	body: Params;
+	urlPath: string;
+	poll?: {
+		idPath: string;
+		path: string;
+		statusPath: string;
+		success: string[];
+		failure: string[];
+	};
+}
+
 export interface ExtensionMediaProcessorDefinition extends Contribution {
 	schema?: Schema;
 	execute: Execute;
@@ -118,6 +177,7 @@ export interface VibePaperExtensionAPI {
 	registerCanvasCommand(command: ExtensionCanvasCommandDefinition): void;
 	registerExporter(exporter: ExtensionExporterDefinition): void;
 	registerMediaProvider(provider: ExtensionMediaProviderDefinition): void;
+	registerCloudProvider(provider: ExtensionCloudProvider): void;
 	registerMediaProcessor(processor: ExtensionMediaProcessorDefinition): void;
 	registerPanel(panel: ExtensionPanelDefinition): void;
 }
@@ -148,6 +208,7 @@ export interface ExtensionContributionSnapshot {
 	canvasCommands: RegisteredExtensionCanvasCommand[];
 	exporters: RegisteredExtensionExporter[];
 	mediaProviders: RegisteredExtensionMediaProvider[];
+	cloudProviders: Registered<ExtensionCloudProvider>[];
 	mediaProcessors: RegisteredExtensionMediaProcessor[];
 	panels: RegisteredExtensionPanel[];
 	diagnostics: ExtensionDiagnostic[];

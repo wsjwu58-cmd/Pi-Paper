@@ -12,6 +12,14 @@ const mcpOutput = path.join(desktopRoot, 'dist')
 async function main() {
   await fs.mkdir(path.dirname(outputFile), { recursive: true })
   await build({
+    entryPoints: [path.join(piRoot, 'packages/vibepaper-agent-service/src/extensions/creator-runtime.ts')],
+    outfile: path.join(desktopRoot, 'dist', 'creator-runtime.cjs'),
+    bundle: true, platform: 'node', format: 'cjs', target: 'node22.19',
+    external: ['node:*'], legalComments: 'none', sourcemap: false,
+  })
+  await fs.copyFile(path.join(desktopRoot, '../examples/extensions/digital-human/extensions/index.ts'),
+    path.join(desktopRoot, 'dist', 'digital-human.ts'))
+  await build({
     entryPoints: [path.join(desktopRoot, 'src', 'extension-host-worker.cjs')],
     outfile: path.join(desktopRoot, 'dist', 'extension-host-worker.cjs'),
     bundle: true, platform: 'node', format: 'cjs', target: 'node22.19',

@@ -1678,10 +1678,6 @@ function StandardNodeEditorDialog({
           duration={node.type === 'video' ? duration : undefined} durationCapability={durationCapability}
           onAspectChange={changeAspect} onResolutionChange={changeResolution} onDurationChange={changeDuration} />
       )}
-      {desktopMode && ['text', 'image', 'video', 'audio'].includes(node.type) && (
-        <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('vp-open-node-plugin-presets', { detail: { nodeId, nodeType: node.type } }))}
-          className="rounded-lg border border-black/10 px-2 py-1 text-[11px] text-[#555] hover:bg-black/5">{uiText('插件预设')}</button>
-      )}
       {!desktopMode && (node.type === 'image' || node.type === 'video') && (
         <>
           {isSplitLayout ? <SplitFooterSelect value={effectiveAspect} options={effectiveAspectOptions.map((value) => ({ value, label: value }))} onChange={changeAspect} />

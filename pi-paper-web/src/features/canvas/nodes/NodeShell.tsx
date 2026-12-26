@@ -1,15 +1,10 @@
 import { t as uiText, useUiLanguage } from '@/lib/i18n'
 import { useRef, useState } from 'react'
 import { Handle, Position } from '@xyflow/react'
-import type { LucideIcon } from 'lucide-react'
 import {
   Download,
   Library,
   Check,
-  ImageIcon,
-  Type,
-  Video,
-  AudioLines,
   Clapperboard,
   Layers,
   Maximize2,
@@ -23,12 +18,19 @@ import { useCanvasStore } from '../canvasStore'
 import { NodeEditorDialog, NodeFloatingToolbar } from './NodeEditorPanel'
 import { SoftCollapse, useAnimatedNodeGeometry, useNodeArrival } from '../canvasMotion'
 import { readNodeDefinition } from '../nodeDefinitionCatalog'
+import {
+  AudioNodeIcon,
+  ImageNodeIcon,
+  TextNodeIcon,
+  VideoNodeIcon,
+  type NodeIconComponent,
+} from './NodeTypeIcons'
 
-const typeMeta: Record<string, { label: string; icon: LucideIcon; color: string }> = {
-  text: { label: '文本', icon: Type, color: '#6366f1' },
-  image: { label: '图片', icon: ImageIcon, color: '#0ea5e9' },
-  video: { label: '视频', icon: Video, color: '#f43f5e' },
-  audio: { label: '音频', icon: AudioLines, color: '#10b981' },
+const typeMeta: Record<string, { label: string; icon: NodeIconComponent; color: string }> = {
+  text: { label: '文本', icon: TextNodeIcon, color: '#6366f1' },
+  image: { label: '图片', icon: ImageNodeIcon, color: '#0ea5e9' },
+  video: { label: '视频', icon: VideoNodeIcon, color: '#f43f5e' },
+  audio: { label: '音频', icon: AudioNodeIcon, color: '#10b981' },
   compose: { label: '合成', icon: Clapperboard, color: '#f59e0b' },
   director: { label: '导演台', icon: Layers, color: '#8b5cf6' },
 }

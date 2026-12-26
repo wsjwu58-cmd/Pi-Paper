@@ -1,4 +1,3 @@
-import type { RegisteredExtensionNodeType } from '@/desktop/desktop-bridge'
 import { t as uiText, useUiLanguage } from '@/lib/i18n'
 import {
   MousePointer2,
@@ -14,13 +13,9 @@ import {
   Download,
   Ungroup,
   Palette,
-  Type,
-  Image,
-  Video,
-  Mic,
-  Clapperboard,
-  Puzzle,
 } from 'lucide-react'
+import { CanvasActionItems, type CanvasAction } from './CanvasActions'
+import { nodeMenuIcon, type NodeMenuItem } from './nodeMenu'
 import { useRef, useState } from 'react'
 import { api, uploadAsset } from '@/lib/api'
 import { sid } from '@/lib/ids'
@@ -32,10 +27,6 @@ import { toastError, toastSuccess } from '@/components/ui/Toast'
 import { cn } from '@/lib/cn'
 import { isDesktopRuntime } from './canvasPort'
 import { useSoftPresence } from './canvasMotion'
-import { BASIC_NODES, type ProjectNodeItem } from './nodeDefinitionCatalog'
-
-const ICONS = { text: Type, image: Image, video: Video, audio: Mic, compose: Clapperboard, director: Clapperboard } as const
-const NODE_MENU = BASIC_NODES.map((node) => ({ ...node, sub: node.type, icon: ICONS[node.type] }))
 
 const GROUP_COLORS = ['#8b5cf6', '#0ea5e9', '#10b981', '#f59e0b', '#f43f5e', '#111111']
 
@@ -45,11 +36,10 @@ export function CanvasToolbar({
   onFitView,
   onAutoLayout,
   onAddNode,
-  extensionNodes = [], onAddExtensionNode,
-  projectNodes = [],
-  basicNodes = BASIC_NODES,
-  onAddProjectNode,
-  onOpenPlugins,
+  nodeMenu,
+  actions,
+  busy,
+  onAction,
   desktopMode = false,
   projectId,
 }: {
@@ -57,13 +47,11 @@ export function CanvasToolbar({
   setMode: (m: 'select' | 'pan') => void
   onFitView: () => void
   onAutoLayout: () => void
-  onAddNode: (type: string) => void
-  extensionNodes?: RegisteredExtensionNodeType[]
-  onAddExtensionNode?: (item: RegisteredExtensionNodeType) => void
-  projectNodes?: ProjectNodeItem[]
-  basicNodes?: ReadonlyArray<{ type: typeof BASIC_NODES[number]['type']; label: string }>
-  onAddProjectNode?: (item: ProjectNodeItem) => void
-  onOpenPlugins?: () => void
+  nodeMenu: NodeMenuItem[]
+  onAddNode: (item: NodeMenuItem) => void
+  actions: CanvasAction[]
+  busy: boolean
+  onAction: (action: CanvasAction) => void
   desktopMode?: boolean
   projectId?: string
 }) {
@@ -312,7 +300,7 @@ export function CanvasToolbar({
   }
 
   return (
-    <div className="flex flex-col gap-1 rounded-[24px] border border-white/10 bg-[#1a1c24]/95 px-2 py-3 shadow-[0_16px_48px_rgba(0,0,0,0.28)] backdrop-blur-md">
+    <div className="relative flex flex-col gap-1 rounded-[24px] border border-white/10 bg-[#1a1c24]/95 px-2 py-3 shadow-[0_16px_48px_rgba(0,0,0,0.28)] backdrop-blur-md">
       <ToolButton active={mode === 'select'} onClick={() => setMode('select')} title={uiText("选择模式")}>
         <MousePointer2 size={17} />
       </ToolButton>
@@ -322,41 +310,37 @@ export function CanvasToolbar({
 
       <div className="mx-2 my-1 h-px bg-white/10" />
 
-      <div className="relative">
+      <div>
         <ToolButton active={menuOpen} onClick={() => setMenuOpen((v) => !v)} title={uiText("添加节点")}>
           <Plus size={18} />
         </ToolButton>
         {menuPresence.present && (
           <div data-open={menuPresence.visible} aria-hidden={!menuOpen} inert={!menuOpen}
-            className="vp-soft-popover absolute left-[58px] top-0 z-50 max-h-[80vh] w-[220px] overflow-y-auto rounded-[20px] border border-white/10 bg-[#1a1c24]/98 p-3 shadow-[0_24px_72px_rgba(0,0,0,0.35)] backdrop-blur-md">
+            className="vp-soft-popover absolute left-[calc(100%+10px)] top-1/2 z-50 max-h-[min(84vh,600px)] [transform:translateY(-50%)] w-[220px] overflow-y-auto rounded-[20px] border border-white/10 bg-[#1a1c24]/98 p-3 shadow-[0_24px_72px_rgba(0,0,0,0.35)] backdrop-blur-md">
             <p className="mb-2 px-1 text-[11px] font-bold tracking-wide text-[#8e929c]">{uiText("添加节点")}</p>
-            {NODE_MENU.filter((item) => basicNodes.some((node) => node.type === item.type)).map((t) => {
-              const Icon = t.icon
+            {nodeMenu.map((t) => {
+              const Icon = nodeMenuIcon(t)
               return (
                 <button
-                  key={t.type}
+                  key={t.key}
+                  type="button"
+                  title={t.description || t.label}
                   onClick={() => {
-                    onAddNode(t.type)
+                    onAddNode(t)
                     setMenuOpen(false)
                   }}
                   className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left transition hover:bg-white/8"
                 >
-                  <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-[#2d303a] text-white/90">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#2d303a] text-white/90">
                     <Icon size={17} strokeWidth={1.6} />
                   </span>
-                  <div>
-                    <p className="text-[14px] font-semibold text-white">{uiText(t.label)}</p>
-                    <p className="text-[11px] text-[#8e929c]">{t.sub}</p>
+                  <div className="min-w-0">
+                    <p className="truncate text-[14px] font-semibold text-white">{uiText(t.label)}</p>
+                    <p className="truncate text-[11px] text-[#8e929c]">{t.sub}</p>
                   </div>
                 </button>
               )
             })}
-            {extensionNodes.length > 0 && <p className="mt-2 px-1 text-[11px] font-bold text-[#8e929c]">{uiText('代码扩展')}</p>}
-            {extensionNodes.map(item => <button key={item.extensionId + '/' + item.id} type="button" title={item.description}
-              onClick={() => { onAddExtensionNode?.(item); setMenuOpen(false) }}
-              className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left text-sm font-semibold text-white hover:bg-white/8"><Puzzle size={17} />{item.title}</button>)}
-            {projectNodes.length > 0 && <p className="mt-2 px-1 text-[11px] font-bold text-[#8e929c]">{uiText('本项目')}</p>}
-            {projectNodes.map((item) => <button key={`${item.packageId}/${item.component.id}`} type="button" onClick={() => { onAddProjectNode?.(item); setMenuOpen(false) }} className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left text-sm font-semibold text-white hover:bg-white/8"><Puzzle size={17} />{uiText(item.component.name)}</button>)}
             <div className="mx-1 my-2 h-px bg-white/10" />
             <button
               onClick={() => (isDesktop ? void importLocalImage() : fileRef.current?.click())}
@@ -371,6 +355,7 @@ export function CanvasToolbar({
                 <p className="text-[11px] text-[#8e929c]">{isDesktop ? uiText("本地素材") : 'Upload'}</p>
               </div>
             </button>
+            <CanvasActionItems dark actions={actions} busy={busy} onChoose={action => { setMenuOpen(false); onAction(action) }} />
           </div>
         )}
       </div>
@@ -387,11 +372,6 @@ export function CanvasToolbar({
       <ToolButton onClick={() => setAssetOpen(true)} title={uiText("素材库")}>
         <Library size={17} />
       </ToolButton>
-      {isDesktop && onOpenPlugins && (
-        <ToolButton onClick={onOpenPlugins} title={uiText('插件组件')}>
-          <Puzzle size={17} />
-        </ToolButton>
-      )}
 
       <div className="mx-2 my-1 h-px bg-white/10" />
 

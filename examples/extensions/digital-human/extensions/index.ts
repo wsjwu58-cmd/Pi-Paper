@@ -7,9 +7,13 @@ import { Type } from 'typebox'
 import { Value } from 'typebox/value'
 
 const schema = Type.Object({
-  engine: Type.Enum(['local-musetalk', 'local-liveportrait', 'local-comfyui'], {
-    title: '本地引擎', default: 'local-musetalk',
+  engine: Type.Enum(['host-video', 'local-musetalk', 'local-liveportrait', 'local-comfyui'], {
+    title: '驱动引擎（host-video 使用已配置模型）', default: 'local-musetalk',
   }),
+  script: Type.Optional(Type.String({ default: '', title: '口播文案（连接的台词优先）' })),
+  ratio: Type.Optional(Type.Enum(['9:16', '16:9', '1:1'], { default: '9:16', title: '画幅' })),
+  avatarId: Type.Optional(Type.String({ default: '', title: '已授权数字人 ID（专用云服务）' })),
+  consentConfirmed: Type.Optional(Type.Boolean({ default: false, title: '已获肖像和声音授权，允许向所选云服务发送' })),
   endpointUrl: Type.String({ default: 'http://127.0.0.1:7860', title: '本地引擎地址' }),
   voiceId: Type.String({ default: 'zh-warm-female', title: '自动配音音色' }),
   motionScale: Type.Number({ minimum: 0.5, maximum: 1.5, default: 1.0, title: '神态动作幅度' }),
@@ -23,7 +27,7 @@ const definition = {
   baseType: 'video',
   ports: {
     inputs: [
-      { id: 'avatar', type: 'image', required: true, title: '人物形象图' },
+      { id: 'avatar', type: 'image', required: false, title: '人物形象图' },
       { id: 'audio', type: 'audio', required: false, title: '驱动配音' },
       { id: 'script', type: 'text', required: false, title: '口播台词' },
     ],
@@ -32,7 +36,7 @@ const definition = {
   schema,
 } satisfies Omit<ExtensionNodeTypeDefinition, 'execute'>
 
-type MediaInput = { filePath: string, mimeType: string }
+type MediaInput = { filePath: string, mimeType: string, url: string }
 type CanvasNode = {
   id: string, type: string, position: { x: number }, width: number,
   data: { params?: Record<string, JsonValue>, prompt?: string, output?: { text?: string } }
@@ -75,18 +79,59 @@ async function postMedia(baseUrl: string, route: 'tts' | 'render', body: object,
 export default defineExtension(vp => {
   vp.registerNodeType({
     ...definition,
-    async execute({ inputs, params, signal }) {
+    async execute({ inputs, params, signal, media, ui }): Promise<JsonValue> {
       const { avatar, audio, script } = inputs as { avatar?: MediaInput, audio?: MediaInput, script?: { text: string } }
+      const text = script?.text?.trim() || String(params.script ?? '').trim()
+      if (params.engine === 'host-video') {
+        if (!params.consentConfirmed) throw new Error('请先确认肖像和声音授权。')
+        if (!text && !audio) throw new Error('请连接配音或填写口播文案。')
+        const ratio = String(params.ratio || '9:16')
+        const { bindings } = await media.listModels('video')
+        const models = bindings.filter(m => (avatar ? m.inputModes.includes('image') : m.fields.includes('avatarId'))
+          && (!audio || (m.inputModes.includes('audio') && m.supportsInlineAudio))
+          && (!m.ratios.length || m.ratios.includes(ratio)))
+        if (!models.length && audio) throw new Error('未找到同时支持当前画幅、人物输入和本地配音的视频模型。请检查 API 配置或使用本地引擎。')
+        if (!models.length) throw new Error('请连接人物形象图或选择使用数字人 ID 的服务，并在 API 配置启用兼容画幅与输入的视频模型。')
+        const index = models.length === 1 ? 0 : await ui.select('选择视频模型（普通视频模型不保证口型同步）',
+          models.map((m, value) => ({ label: m.providerName + ' · ' + m.displayName, value })))
+        if (typeof index !== 'number' || !models[index]) throw new Error('已取消选择。')
+        const model = models[index]
+        if (model.providerId.startsWith('plugin-') && !text) throw new Error('此云服务的请求模板需要口播文案。')
+        const parameters: Record<string, JsonValue> = { ratio }
+        if (avatar && audio) parameters.referenceImages = [avatar.url]
+        else if (avatar) parameters.firstFrameUrl = avatar.url
+        if (audio) {
+          parameters.referenceAudios = [audio.url]
+        } else if (model.supportsGenerateAudio) parameters.generate_audio = true
+        if (model.fields.length) {
+          const fields: Record<string, JsonValue> = {}
+          for (const key of model.fields) {
+            if (!['avatarId', 'voiceId', 'ratio'].includes(key) || !String(params[key] ?? '').trim()
+                || (key === 'voiceId' && params.voiceId === 'zh-warm-female')) throw new Error('请检查服务字段 ' + key)
+            fields[key] = params[key]
+          }
+          parameters.fields = fields
+        }
+        const prompt = model.providerId.startsWith('plugin-') ? text : '让画面中的人物正面自然口播，保持人物形象稳定。' + (text ? '台词：' + text : '使用参考配音。')
+        const task = await media.submitHostGeneration({ modality: 'video', providerId: model.providerId,
+          providerType: model.providerType, modelId: model.id, prompt, parameters })
+        const result = await media.waitForTask(task.taskId)
+        if (result.status !== 'succeeded' || !result.outputFilePath) throw new Error(result.errorMessage || '视频任务未完成：' + result.status)
+        return { outputFilePath: result.outputFilePath, summary: '口播视频 · ' + model.displayName }
+      }
       if (!avatar?.filePath) throw new Error('请连接人物形象图。')
-      if (!audio?.filePath && !script?.text?.trim()) throw new Error('请连接驱动配音或填写口播台词。')
+      if (!audio?.filePath && !text) throw new Error('请连接驱动配音或填写口播台词。')
       const baseUrl = engineUrl(params.endpointUrl)
+      const address = new URL(baseUrl)
+      if (!['127.0.0.1', 'localhost', '[::1]'].includes(address.hostname) &&
+          (address.protocol !== 'https:' || !params.consentConfirmed)) throw new Error('远程桥接服务需要 HTTPS 和肖像与声音授权。')
       const { engine, motionScale, voiceId } = params
       const avatarBase64 = await readFile(avatar.filePath, { encoding: 'base64', signal })
       const track = audio?.filePath
         ? { bytes: await readFile(audio.filePath, { signal }), mimeType: audio.mimeType }
-        : await postMedia(baseUrl, 'tts', { text: script?.text, voiceId }, signal)
+        : await postMedia(baseUrl, 'tts', { text, voiceId }, signal)
       const video = await postMedia(baseUrl, 'render', {
-        engine, motionScale, voiceId, script: script?.text ?? '',
+        engine, motionScale, voiceId, script: text,
         avatarMimeType: avatar.mimeType, avatarBase64,
         audioMimeType: track.mimeType, audioBase64: track.bytes.toString('base64'),
       }, signal)
@@ -102,11 +147,13 @@ export default defineExtension(vp => {
     description: '在当前画布创建并连接人物形象图、口播台词和数字人播报节点。可指定项目图片素材，稍后手动执行。',
     parameters: Type.Object({
       script: Type.Optional(Type.String()),
+      engine: Type.Optional(schema.properties.engine),
       avatarAssetId: Type.Optional(Type.String({ minLength: 1 })),
       endpointUrl: Type.Optional(schema.properties.endpointUrl),
     }, { additionalProperties: false }),
-    async execute({ script, avatarAssetId, endpointUrl }, ctx) {
+    async execute({ script, avatarAssetId, endpointUrl, engine }, ctx) {
       const values = Value.Default(schema, {}) as Record<string, JsonValue>
+      if (engine !== undefined) values.engine = engine
       if (endpointUrl !== undefined) values.endpointUrl = engineUrl(endpointUrl)
       const image: Record<string, JsonValue> = { name: '人物形象图' }
       if (typeof avatarAssetId === 'string') {

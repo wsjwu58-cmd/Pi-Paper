@@ -270,3 +270,22 @@ export const OFFICIAL_TEXT_MODELS: readonly OfficialTextDefinition[] = [
 export function getOfficialTextDefinition(providerId: string, modelId: string): OfficialTextDefinition | undefined {
 	return OFFICIAL_TEXT_MODELS.find((model) => model.providerId === providerId && model.apiModelId === modelId);
 }
+
+/** Only expose distinct effort settings that the adapter can forward to this model. */
+export function getOfficialThinkingLevels(providerId: string, modelId: string) {
+	const model = getOfficialTextDefinition(providerId, modelId);
+	const compat = model?.compat;
+	if (
+		!model?.reasoning ||
+		(compat && "supportsReasoningEffort" in compat && compat.supportsReasoningEffort === false)
+	) {
+		return [];
+	}
+	const seen = new Set<string>();
+	return (["low", "medium", "high", "xhigh"] as const).filter((level) => {
+		const mapped = model.thinkingLevelMap?.[level];
+		if (mapped === null || (level === "xhigh" && !mapped) || seen.has(mapped ?? level)) return false;
+		seen.add(mapped ?? level);
+		return true;
+	});
+}
