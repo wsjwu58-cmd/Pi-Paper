@@ -10,6 +10,10 @@ test('Agent thinking controls only offer distinct, supported levels from the sel
   assert.deepEqual(getOfficialThinkingLevels('zhipu', 'glm-5.3'), ['low', 'high', 'xhigh'])
   assert.deepEqual(getOfficialThinkingLevels('moonshot', 'kimi-k2.7-code'), [])
   assert.deepEqual(getOfficialThinkingLevels('deepseek', 'deepseek-flash'), [])
+  assert.deepEqual(getOfficialThinkingLevels('deepseek', 'deepseek-v4-pro'), ['low', 'high', 'xhigh'])
+  assert.deepEqual(getOfficialThinkingLevels('openai', 'gpt-6.3-astra'), ['low', 'medium', 'high', 'xhigh'])
+  assert.deepEqual(getOfficialThinkingLevels('moonshot', 'kimi-k3.1-pro'), ['low', 'high', 'xhigh'])
+  assert.deepEqual(getOfficialThinkingLevels('google', 'gemini-4-carbon'), ['low', 'medium', 'high'])
   assert.deepEqual(getOfficialThinkingLevels('unknown', 'gemini-3.8-flash'), [])
 })
 
@@ -17,7 +21,9 @@ test('official text catalog resolves exact provider protocol and reasoning metad
   const { OFFICIAL_TEXT_MODELS } = await importSource('official-text-models.ts')
   const { resolveOfficialTextModel } = await importSource('official-text.ts')
   const { getOfficialProviderCatalog } = await importSource('catalog.ts')
-  assert.equal(OFFICIAL_TEXT_MODELS.length, 30)
+  assert.equal(OFFICIAL_TEXT_MODELS.length, 49)
+  const bindings = getOfficialProviderCatalog().models
+  assert.equal(new Set(bindings.map(m => m.id)).size, bindings.length)
   for (const entry of OFFICIAL_TEXT_MODELS) {
     const { model } = resolveOfficialTextModel({ providerId: entry.providerId, modelId: entry.apiModelId }, { apiKey: 'fixture-key' })
     assert.equal(model.api, entry.api)
@@ -83,7 +89,7 @@ test('each verified text family sends its exact model ID over the expected Pi pr
           assert.equal(body.model, entry.apiModelId)
           assert.match(String(url), entry.api === 'anthropic-messages' ? /\/messages$/ : entry.api === 'openai-responses' ? /\/responses$/ : /\/chat\/completions$/)
         }
-        if (entry.providerId === 'anthropic' && !entry.apiModelId.includes('haiku')) {
+        if (entry.providerId === 'anthropic' && entry.compat?.forceAdaptiveThinking) {
           assert.equal(body.thinking.type, 'adaptive')
           assert.equal(body.temperature, undefined)
         }

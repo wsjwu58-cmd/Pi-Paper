@@ -6,8 +6,8 @@ export async function generateFishAudio(
 	input: OfficialGenerationInput,
 	options: OfficialGenerationOptions,
 ): Promise<OfficialGenerationResult> {
-	if (input.providerId !== "fish-audio" || !["s1", "s2-pro"].includes(input.modelId))
-		throw new OfficialProviderError("UNSUPPORTED_MODEL", "Choose a verified Fish Audio S1 or S2 Pro model.");
+	if (input.providerId !== "fish-audio" || !["s1", "s2-pro", "s3-pro"].includes(input.modelId))
+		throw new OfficialProviderError("UNSUPPORTED_MODEL", "Choose a verified Fish Audio S1, S2 Pro or S3 Pro model.");
 	if (input.operation && input.operation !== "speech")
 		throw new OfficialProviderError(
 			"UNSUPPORTED_OPERATION",

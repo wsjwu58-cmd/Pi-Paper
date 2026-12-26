@@ -5,6 +5,7 @@ import type { OfficialGenerationInput, OfficialGenerationOptions, OfficialGenera
 
 export const PIXVERSE_VIDEO_PROVIDER_ID = "pixverse";
 export const PIXVERSE_V6_API_MODEL_ID = "v6";
+export const PIXVERSE_V7_API_MODEL_ID = "v7";
 export const PIXVERSE_VIDEO_BASE_URL = "https://app-api.pixverse.ai/openapi/v2";
 
 const ASPECT_RATIOS = ["16:9", "4:3", "1:1", "3:4", "9:16", "2:3", "3:2", "21:9"] as const;
@@ -22,7 +23,7 @@ interface PixVerseEnvelope {
 }
 
 export interface PixVerseV6Request {
-	model: typeof PIXVERSE_V6_API_MODEL_ID;
+	model: typeof PIXVERSE_V6_API_MODEL_ID | typeof PIXVERSE_V7_API_MODEL_ID;
 	prompt: string;
 	duration: number;
 	quality: string;
@@ -32,46 +33,46 @@ export interface PixVerseV6Request {
 	generate_multi_clip_switch?: boolean;
 }
 
-/** PixVerse V6 text generation is the verified path implemented in this adapter. */
+/** PixVerse text generation is the verified path implemented in this adapter. */
 export function buildPixVerseV6Request(input: OfficialGenerationInput): PixVerseV6Request {
 	if (
 		input.providerId !== PIXVERSE_VIDEO_PROVIDER_ID ||
-		input.modelId !== PIXVERSE_V6_API_MODEL_ID ||
+		(input.modelId !== PIXVERSE_V6_API_MODEL_ID && input.modelId !== PIXVERSE_V7_API_MODEL_ID) ||
 		input.modality !== "video"
 	) {
-		throw new OfficialProviderError("MODEL_UNAVAILABLE", "The configured PixVerse V6 video model is unavailable.");
+		throw new OfficialProviderError("MODEL_UNAVAILABLE", "The configured PixVerse video model is unavailable.");
 	}
 	if (input.operation !== undefined && input.operation !== "task")
-		throw new OfficialProviderError("MODEL_UNAVAILABLE", "The configured PixVerse V6 operation is unavailable.");
+		throw new OfficialProviderError("MODEL_UNAVAILABLE", "The configured PixVerse operation is unavailable.");
 	if (input.references?.length)
 		throw new OfficialProviderError(
 			"UNSUPPORTED_INPUT_MODE",
-			"PixVerse V6 is currently enabled here for text-to-video only.",
+			"PixVerse is currently enabled here for text-to-video only.",
 		);
 	const prompt = typeof input.prompt === "string" ? input.prompt.trim() : "";
 	if (!prompt || prompt.length > MAX_PROMPT_CHARS)
-		throw new OfficialProviderError("INVALID_INPUT", "PixVerse V6 prompts must contain 1–5,000 characters.");
+		throw new OfficialProviderError("INVALID_INPUT", "PixVerse prompts must contain 1–5,000 characters.");
 	const params = input.params ?? {};
 	if (input.params !== undefined && (!input.params || Array.isArray(input.params) || typeof input.params !== "object"))
 		throw new OfficialProviderError("INVALID_INPUT", "PixVerse parameters must be an object.");
 	assertAllowedParams(params);
+	const v7 = input.modelId === PIXVERSE_V7_API_MODEL_ID;
+	const [min, max] = v7 ? [3, 60] : [1, 15];
 	const duration = Number(params.duration ?? params.seconds ?? 5);
-	if (!Number.isInteger(duration) || duration < 1 || duration > 15)
-		throw new OfficialProviderError("INVALID_INPUT", "PixVerse V6 duration must be between 1 and 15 seconds.");
+	if (!Number.isInteger(duration) || duration < min || duration > max)
+		throw new OfficialProviderError("INVALID_INPUT", `PixVerse duration must be between ${min} and ${max} seconds.`);
 	const quality = String(params.quality ?? params.resolution ?? params.size ?? "720p")
 		.trim()
 		.toLowerCase();
-	if (!(QUALITIES as readonly string[]).includes(quality))
-		throw new OfficialProviderError("INVALID_INPUT", "PixVerse V6 quality must be 360p, 540p, 720p, or 1080p.");
+	const qualities: readonly string[] = v7 ? ["480p", "720p", "1080p", "2k"] : QUALITIES;
+	if (!qualities.includes(quality))
+		throw new OfficialProviderError("INVALID_INPUT", `PixVerse quality must be one of ${qualities.join(", ")}.`);
 	const aspectRatio = String(params.aspect_ratio ?? params.aspectRatio ?? params.ratio ?? "16:9").trim();
 	if (!(ASPECT_RATIOS as readonly string[]).includes(aspectRatio))
-		throw new OfficialProviderError("INVALID_INPUT", "PixVerse V6 aspect ratio is invalid.");
+		throw new OfficialProviderError("INVALID_INPUT", "PixVerse aspect ratio is invalid.");
 	const seed = params.seed === undefined ? undefined : Number(params.seed);
 	if (seed !== undefined && (!Number.isInteger(seed) || seed < 0 || seed > 2_147_483_647))
-		throw new OfficialProviderError(
-			"INVALID_INPUT",
-			"PixVerse V6 seed must be an integer between 0 and 2,147,483,647.",
-		);
+		throw new OfficialProviderError("INVALID_INPUT", "PixVerse seed must be an integer between 0 and 2,147,483,647.");
 	const audioValues = [params.generate_audio_switch, params.generateAudio, params.generate_audio].filter(
 		(value) => value !== undefined,
 	);
@@ -83,16 +84,18 @@ export function buildPixVerseV6Request(input: OfficialGenerationInput): PixVerse
 	const multiClipValue = params.generate_multi_clip_switch ?? params.generateMultiClip;
 	if (audioValue !== undefined && typeof audioValue !== "boolean")
 		throw new OfficialProviderError("INVALID_INPUT", "PixVerse generate_audio_switch must be a boolean.");
+	if (v7 && multiClipValue !== undefined)
+		throw new OfficialProviderError("INVALID_INPUT", "Describe PixVerse V7 shot changes in the prompt.");
 	if (multiClipValue !== undefined && typeof multiClipValue !== "boolean")
 		throw new OfficialProviderError("INVALID_INPUT", "PixVerse generate_multi_clip_switch must be a boolean.");
 	const fullPrompt = withExplicitStyleAndCamera(prompt, params);
 	if (fullPrompt.length > MAX_PROMPT_CHARS)
 		throw new OfficialProviderError(
 			"INVALID_INPUT",
-			"PixVerse V6 prompts, including style and camera directions, must be at most 5,000 characters.",
+			"PixVerse prompts, including style and camera directions, must be at most 5,000 characters.",
 		);
 	return {
-		model: PIXVERSE_V6_API_MODEL_ID,
+		model: input.modelId,
 		prompt: fullPrompt,
 		duration,
 		quality,
@@ -117,7 +120,7 @@ export async function generatePixVerseV6Video(
 		base.port ||
 		base.pathname.replace(/\/$/u, "") !== "/openapi/v2"
 	) {
-		throw new OfficialProviderError("INVALID_BASE_URL", "PixVerse V6 requires the official HTTPS OpenAPI endpoint.");
+		throw new OfficialProviderError("INVALID_BASE_URL", "PixVerse requires the official HTTPS OpenAPI endpoint.");
 	}
 	const traceId = () => randomUUID();
 	const protocol: OfficialVideoTaskProtocol<PixVerseEnvelope, PixVerseEnvelope> = {
@@ -185,6 +188,5 @@ function assertAllowedParams(params: Record<string, unknown>): void {
 		"camera_movement",
 	]);
 	const unknown = Object.keys(params).find((key) => !supported.has(key));
-	if (unknown)
-		throw new OfficialProviderError("INVALID_INPUT", `PixVerse V6 does not support the ${unknown} parameter.`);
+	if (unknown) throw new OfficialProviderError("INVALID_INPUT", `PixVerse does not support the ${unknown} parameter.`);
 }

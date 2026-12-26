@@ -316,7 +316,7 @@ export const streamSimple: StreamFunction<"google-generative-ai", SimpleStreamOp
 	const resolvedLevel = resolveGoogleThinkingLevel(model, clampedReasoning);
 	const googleModel = model as Model<"google-generative-ai">;
 
-	if (isGemini3ProModel(googleModel) || isGemini3FlashModel(googleModel) || isGemma4Model(googleModel)) {
+	if (isGemini3ProModel(googleModel) || isGeminiLevelModel(googleModel) || isGemma4Model(googleModel)) {
 		return stream(model, context, {
 			...base,
 			thinking: {
@@ -424,20 +424,26 @@ function isGemini3ProModel(model: Model<"google-generative-ai">): boolean {
 	return /gemini-3(?:\.\d+)?-pro/.test(model.id.toLowerCase());
 }
 
-function isGemini3FlashModel(model: Model<"google-generative-ai">): boolean {
+function isGeminiLevelModel(model: Model<"google-generative-ai">): boolean {
 	const id = model.id.toLowerCase();
-	return /gemini-3(?:\.\d+)?-flash/.test(id) || id === "gemini-flash-latest" || id === "gemini-flash-lite-latest";
+	return (
+		/gemini-3(?:\.\d+)?-flash/.test(id) ||
+		["gemini-4-carbon", "gemini-4-neon", "gemini-helium"].includes(id) ||
+		id === "gemini-flash-latest" ||
+		id === "gemini-flash-lite-latest"
+	);
 }
 
 function getDisabledThinkingConfig(model: Model<"google-generative-ai">): ThinkingConfig {
 	// Google docs: Gemini 3.1 Pro cannot disable thinking, and Gemini 3 Flash / Flash-Lite
-	// do not support full thinking-off either. For Gemini 3 models, use the lowest supported
+	// do not support full thinking-off either. For level-based models, use the lowest supported
 	// thinkingLevel without includeThoughts so hidden thinking remains invisible to pi.
 	if (isGemini3ProModel(model)) {
 		return { thinkingLevel: "LOW" as any };
 	}
-	if (isGemini3FlashModel(model)) {
-		if (model.id === "gemini-3.8-flash") return { thinkingLevel: "LOW" as any };
+	if (isGeminiLevelModel(model)) {
+		if (["gemini-3.8-flash", "gemini-4-carbon", "gemini-4-neon"].includes(model.id))
+			return { thinkingLevel: "LOW" as any };
 		return { thinkingLevel: "MINIMAL" as any };
 	}
 	if (isGemma4Model(model)) {

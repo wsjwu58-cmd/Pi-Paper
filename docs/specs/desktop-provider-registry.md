@@ -48,6 +48,21 @@ Ark 参考请求选用 `doubao-seedance-2-5-260628`。官方[模型目录](https
 
 官方接口入口：[OpenAI](https://platform.openai.com/docs/api-reference/introduction)、[Claude](https://platform.claude.com/docs/en/api/overview)、[Gemini](https://ai.google.dev/api)、[DeepSeek](https://api-docs.deepseek.com/)、[阿里云百炼](https://docs.modelstudio.console.alibabacloud.com/en/model-studio/text-generation)。这些链接用于实施时核验协议和能力，不意味着所有模态已接入。
 
+## 2026-12-26 模型目录增量
+
+本次增加 19 个文本、3 个图片、7 个视频和 1 个语音型号。新条目默认关闭，在 API 配置选择并保存后生效。保留原有绑定 ID、历史会话、默认模型和 72 项迁移基线。下表列出接入的能力子集，账户权限与地区可用性以服务商为准。协议测试使用本地响应样本。
+
+| 官方说明 | 桌面端新增型号 |
+| --- | --- |
+| [OpenAI](https://developers.openai.com/api/docs/models) · [图像](https://developers.openai.com/api/docs/guides/image-generation) | GPT-6.3 Astra、6.2 Sol、6.1 Terra，GPT-Image-2.6 Flare 和 Sunburst |
+| [Anthropic](https://platform.claude.com/docs/en/models/overview) | Claude Fable 5.2、Opus 5.6、Sonnet 5.6、Haiku 5.5 |
+| [Google](https://ai.google.dev/gemini-api/docs/gemini-4) | Gemini Carbon、Neon、Helium，使用同步上下文与现有 SDK 支持的推理档位 |
+| [Kimi](https://platform.kimi.ai/docs/pricing/chat) · [智谱](https://docs.bigmodel.cn/cn/update/new-releases) · [DeepSeek](https://api-docs.deepseek.com/quick_start/pricing/) | Kimi K3.1 Pro 和 Highspeed、GLM-5.4、DeepSeek V4 Pro |
+| [MiniMax](https://platform.minimax.io/docs/api-reference/text-chat-anthropic) · [Agnes](https://www.agnes-ai.com/en/docs/agnes-30-flash) | MiniMax M4、M4 Highspeed、M3.1 Flash、Agnes 3.0 Flash |
+| [百炼文本](https://help.aliyun.com/zh/model-studio/text-generation-model/) · [视频](https://help.aliyun.com/zh/model-studio/wan3-0-video-prime) | Qwen 4 Max、Wan 3.0 Prime 文生视频 |
+| [火山方舟图片](https://docs.volcengine.com/docs/ark/seedream-5-5?lang=zh) · [视频](https://docs.volcengine.com/docs/ark/seedance-2-5-and-2-6?lang=zh) · [BytePlus](https://docs.byteplus.com/en/docs/modelark/model-list) | Seedream 5.5 单图，方舟和 BytePlus 各自的 Seedance 2.6、2.6 Flash |
+| [xAI](https://docs.grok.com/developers/models/grok-imagine-video-1.5-lite) · [PixVerse](https://docs.platform.pixverse.ai/text-to-video-generation-13016634e0) · [Fish Audio](https://docs.fish.audio/developer-guide/models-pricing/models/s3-pro) | Grok Imagine Video 1.5 Lite 和 PixVerse V7 文生视频，Fish Audio S3 Pro 语音合成 |
+
 ## 注册表字段和行为
 
 每个 provider 记录稳定 `providerId`、`local | cloud`、显示名、受控 endpoint、鉴权方式、密钥引用、可用模型目录。每个 model 记录模型 ID、模态、输入/输出格式、上下文窗口、工具调用、流式、取消、参考素材数量与格式、是否可用及不可用原因。Agent 与生成任务使用同一模型能力契约，但各自调用适配器可以不同。模型配置、节点与 Agent 选择器只显示已配置且能力匹配的组合；不因当前模型失败静默切换本地/云端或其他供应商。

@@ -8,6 +8,7 @@ import {
 	resolveBaseUrl,
 	safeBase64,
 } from "./http.ts";
+import { SEEDANCE_26_VARIANTS } from "./official-media-models.ts";
 import {
 	type OfficialVideoRuntimeOptions,
 	type OfficialVideoTaskProtocol,
@@ -37,6 +38,14 @@ export const SEEDANCE_20_MODELS: Readonly<
 	[SEEDANCE_20_FAST_BYTEPLUS_MODEL_ID]: { providerId: "byteplus", maxResolution: "720p" },
 	[SEEDANCE_20_MINI_BYTEPLUS_MODEL_ID]: { providerId: "byteplus", maxResolution: "720p" },
 };
+
+const SEEDANCE_26_MODELS = new Map<string, { providerId: string; resolutions: readonly string[] }>(
+	SEEDANCE_26_VARIANTS.map(([, id, providerId, resolutions]) => [id, { providerId, resolutions }]),
+);
+
+export function supportsSeedanceModel(id: string): boolean {
+	return Object.hasOwn(SEEDANCE_20_MODELS, id) || SEEDANCE_26_MODELS.has(id);
+}
 
 export const ARK_SEEDANCE_20_BASE_URL = "https://ark.cn-beijing.volces.com/api/v3";
 export const BYTEPLUS_SEEDANCE_20_BASE_URL = "https://ark.ap-southeast.bytepluses.com/api/v3";
@@ -76,25 +85,25 @@ type SeedanceRuntimeOptions = OfficialVideoRuntimeOptions & {
 	resolveReferenceHost?: (hostname: string) => Promise<Array<string | { address: string }>>;
 };
 
-/** Build the Ark/BytePlus Seedance 2.0 request using the documented content-generation schema. */
+/** Build the Ark/BytePlus Seedance request using the documented content-generation schema. */
 export function buildSeedance20Request(input: OfficialGenerationInput): Seedance20Request {
-	const model = SEEDANCE_20_MODELS[input.modelId];
+	const model = SEEDANCE_26_MODELS.get(input.modelId) ?? SEEDANCE_20_MODELS[input.modelId];
 	if (input.modality !== "video" || !model || input.providerId !== model.providerId) {
-		throw new OfficialProviderError("MODEL_UNAVAILABLE", "The configured Seedance 2.0 video model is unavailable.");
+		throw new OfficialProviderError("MODEL_UNAVAILABLE", "The configured Seedance video model is unavailable.");
 	}
 	if (input.operation !== undefined && input.operation !== "task") {
-		throw new OfficialProviderError("MODEL_UNAVAILABLE", "The configured Seedance 2.0 operation is unavailable.");
+		throw new OfficialProviderError("MODEL_UNAVAILABLE", "The configured Seedance operation is unavailable.");
 	}
 	const prompt = typeof input.prompt === "string" ? input.prompt.trim() : "";
 	if (!prompt || prompt.length > MAX_PROMPT_CHARS) {
-		throw new OfficialProviderError("INVALID_INPUT", "The Seedance 2.0 prompt is empty or too long.");
+		throw new OfficialProviderError("INVALID_INPUT", "The Seedance prompt is empty or too long.");
 	}
 	const params = input.params ?? {};
 	if (
 		input.params !== undefined &&
 		(!input.params || Array.isArray(input.params) || typeof input.params !== "object")
 	) {
-		throw new OfficialProviderError("INVALID_INPUT", "Seedance 2.0 parameters must be an object.");
+		throw new OfficialProviderError("INVALID_INPUT", "Seedance parameters must be an object.");
 	}
 	assertAllowedParams(params);
 	const references = collectReferences(input, params);
@@ -104,13 +113,13 @@ export function buildSeedance20Request(input: OfficialGenerationInput): Seedance
 	if (images.length > 9 || videos.length > 3 || audios.length > 3) {
 		throw new OfficialProviderError(
 			"REFERENCE_LIMIT",
-			"Seedance 2.0 accepts at most 9 images, 3 videos, and 3 audio references.",
+			"Seedance accepts at most 9 images, 3 videos, and 3 audio references.",
 		);
 	}
 	if (audios.length && !images.length && !videos.length) {
 		throw new OfficialProviderError(
 			"UNSUPPORTED_INPUT_MODE",
-			"Seedance 2.0 audio references must be accompanied by an image or video reference.",
+			"Seedance audio references must be accompanied by an image or video reference.",
 		);
 	}
 	const keyframeImages = images.filter(
@@ -119,7 +128,7 @@ export function buildSeedance20Request(input: OfficialGenerationInput): Seedance
 	if (keyframeImages.length && (images.length > 2 || videos.length > 0 || audios.length > 0)) {
 		throw new OfficialProviderError(
 			"UNSUPPORTED_INPUT_MODE",
-			"Seedance 2.0 keyframe input cannot be combined with multimodal reference input.",
+			"Seedance keyframe input cannot be combined with multimodal reference input.",
 		);
 	}
 	if (
@@ -131,7 +140,7 @@ export function buildSeedance20Request(input: OfficialGenerationInput): Seedance
 	) {
 		throw new OfficialProviderError(
 			"INVALID_MEDIA_REFERENCE",
-			"Seedance 2.0 keyframes require one first frame and optionally one last frame.",
+			"Seedance keyframes require one first frame and optionally one last frame.",
 		);
 	}
 	const referenceBytes: number[] = [];
@@ -152,7 +161,7 @@ export function buildSeedance20Request(input: OfficialGenerationInput): Seedance
 	if (referenceBytes.reduce((sum, value) => sum + value, 0) > MAX_INLINE_REFERENCE_BYTES) {
 		throw new OfficialProviderError(
 			"INVALID_MEDIA_REFERENCE",
-			"Inline Seedance 2.0 references exceed the safe request size.",
+			"Inline Seedance references exceed the safe request size.",
 		);
 	}
 	const resolution = String(params.resolution ?? params.size ?? "720p")
@@ -160,11 +169,15 @@ export function buildSeedance20Request(input: OfficialGenerationInput): Seedance
 		.toLowerCase();
 	if (
 		!(RESOLUTIONS as readonly string[]).includes(resolution) ||
-		resolutionRank(resolution) > resolutionRank(model.maxResolution)
+		("resolutions" in model
+			? !model.resolutions.includes(resolution)
+			: resolutionRank(resolution) > resolutionRank(model.maxResolution))
 	) {
 		throw new OfficialProviderError(
 			"INVALID_INPUT",
-			`This Seedance 2.0 model supports resolutions up to ${model.maxResolution}.`,
+			"resolutions" in model
+				? `This Seedance model supports ${model.resolutions.join(", ")}.`
+				: `This Seedance model supports resolutions up to ${model.maxResolution}.`,
 		);
 	}
 	const ratioValues = [params.ratio, params.aspectRatio, params.aspect].filter((value) => value !== undefined);
@@ -174,48 +187,46 @@ export function buildSeedance20Request(input: OfficialGenerationInput): Seedance
 	) {
 		throw new OfficialProviderError(
 			"INVALID_INPUT",
-			"Seedance 2.0 aspect ratio aliases must be strings with one matching value.",
+			"Seedance aspect ratio aliases must be strings with one matching value.",
 		);
 	}
 	const ratio = String(ratioValues[0] ?? "adaptive").trim();
 	if (!(ASPECT_RATIOS as readonly string[]).includes(ratio)) {
-		throw new OfficialProviderError(
-			"INVALID_INPUT",
-			"Seedance 2.0 aspect ratio must be one of the documented values.",
-		);
+		throw new OfficialProviderError("INVALID_INPUT", "Seedance aspect ratio must be one of the documented values.");
 	}
 	if (keyframeImages.length && ratioValues.some((value) => value !== "adaptive")) {
 		throw new OfficialProviderError(
 			"UNSUPPORTED_INPUT_MODE",
-			"Seedance 2.0 first/last-frame aspect ratio is derived from the input frames; only adaptive is supported.",
+			"Seedance first/last-frame aspect ratio is derived from the input frames; only adaptive is supported.",
 		);
 	}
+	const maxDuration = SEEDANCE_26_MODELS.has(input.modelId) ? 30 : 15;
 	const durationValue = Number(params.duration ?? params.seconds ?? 5);
-	if (!Number.isInteger(durationValue) || (durationValue !== -1 && (durationValue < 4 || durationValue > 15))) {
+	if (
+		!Number.isInteger(durationValue) ||
+		(durationValue !== -1 && (durationValue < 4 || durationValue > maxDuration))
+	) {
 		throw new OfficialProviderError(
 			"INVALID_INPUT",
-			"Seedance 2.0 duration must be 4–15 seconds or -1 for automatic duration.",
+			`Seedance duration must be 4–${maxDuration} seconds or -1 for automatic duration.`,
 		);
 	}
 	const seed = params.seed === undefined ? undefined : Number(params.seed);
 	if (seed !== undefined && (!Number.isInteger(seed) || seed < -1 || seed > 4_294_967_295)) {
-		throw new OfficialProviderError(
-			"INVALID_INPUT",
-			"Seedance 2.0 seed must be -1 or a non-negative 32-bit integer.",
-		);
+		throw new OfficialProviderError("INVALID_INPUT", "Seedance seed must be -1 or a non-negative 32-bit integer.");
 	}
 	const cameraFixed = params.camera_fixed ?? params.cameraFixed;
 	if (cameraFixed !== undefined && typeof cameraFixed !== "boolean") {
-		throw new OfficialProviderError("INVALID_INPUT", "Seedance 2.0 camera_fixed must be a boolean.");
+		throw new OfficialProviderError("INVALID_INPUT", "Seedance camera_fixed must be a boolean.");
 	}
 	if (
 		(params.generate_audio !== undefined && typeof params.generate_audio !== "boolean") ||
 		(params.generateAudio !== undefined && typeof params.generateAudio !== "boolean")
 	) {
-		throw new OfficialProviderError("INVALID_INPUT", "Seedance 2.0 generate_audio must be a boolean.");
+		throw new OfficialProviderError("INVALID_INPUT", "Seedance generate_audio must be a boolean.");
 	}
 	if (params.watermark !== undefined && typeof params.watermark !== "boolean") {
-		throw new OfficialProviderError("INVALID_INPUT", "Seedance 2.0 watermark must be a boolean.");
+		throw new OfficialProviderError("INVALID_INPUT", "Seedance watermark must be a boolean.");
 	}
 	return {
 		model: input.modelId,
@@ -250,7 +261,7 @@ export async function generateSeedance20Video(
 		base.pathname.replace(/\/$/u, "") !== "/api/v3" ||
 		base.port
 	) {
-		throw new OfficialProviderError("INVALID_BASE_URL", "Seedance 2.0 requires the official HTTPS /api/v3 endpoint.");
+		throw new OfficialProviderError("INVALID_BASE_URL", "Seedance requires the official HTTPS /api/v3 endpoint.");
 	}
 	const runtime = options as SeedanceRuntimeOptions;
 	await validateReferenceHosts(urlsIn(request), runtime);
@@ -267,7 +278,7 @@ export async function generateSeedance20Video(
 		readTask: (payload) => {
 			const data = payload.data ?? payload;
 			if (data.error)
-				throw new OfficialProviderError("GENERATION_FAILED", `${providerId} Seedance 2.0 generation failed.`);
+				throw new OfficialProviderError("GENERATION_FAILED", `${providerId} Seedance generation failed.`);
 			return { status: data.status, videoUrl: extractVideoUrl(payload) };
 		},
 		activeStatuses: ["created", "queued", "queueing", "pending", "submitted", "running", "processing"],
@@ -283,10 +294,7 @@ function collectReferences(input: OfficialGenerationInput, params: Record<string
 	const add = (value: unknown, type: OfficialMediaReference["type"], role: string) => {
 		for (const item of Array.isArray(value) ? value : value ? [value] : []) {
 			if (typeof item !== "string")
-				throw new OfficialProviderError(
-					"INVALID_MEDIA_REFERENCE",
-					"Seedance 2.0 reference values must be strings.",
-				);
+				throw new OfficialProviderError("INVALID_MEDIA_REFERENCE", "Seedance reference values must be strings.");
 			const data = /^data:([^;,]+);base64,([A-Za-z0-9+/=]+)$/iu.exec(item.trim());
 			references.push(
 				data ? { type, base64: data[2], mimeType: data[1].toLowerCase(), role } : { type, url: item.trim(), role },
@@ -303,7 +311,7 @@ function collectReferences(input: OfficialGenerationInput, params: Record<string
 	add(params.referenceVideos ?? params.reference_videos, "video", "reference_video");
 	add(params.referenceAudios ?? params.reference_audios, "audio", "reference_audio");
 	if (references.length > 15)
-		throw new OfficialProviderError("REFERENCE_LIMIT", "Seedance 2.0 received too many media references.");
+		throw new OfficialProviderError("REFERENCE_LIMIT", "Seedance received too many media references.");
 	return references;
 }
 
@@ -313,12 +321,12 @@ function normalizeReference(
 	inlineBytes: number[],
 ): string {
 	if (reference.type !== kind)
-		throw new OfficialProviderError("INVALID_MEDIA_REFERENCE", "Seedance 2.0 media reference type is inconsistent.");
+		throw new OfficialProviderError("INVALID_MEDIA_REFERENCE", "Seedance media reference type is inconsistent.");
 	if (reference.base64) {
 		if (kind === "video")
 			throw new OfficialProviderError(
 				"UNSUPPORTED_INPUT_MODE",
-				"Seedance 2.0 video references require a public HTTPS URL.",
+				"Seedance video references require a public HTTPS URL.",
 			);
 		const mimeType = (reference.mimeType ?? (kind === "image" ? "image/png" : "audio/wav")).toLowerCase();
 		const allowed =
@@ -326,14 +334,14 @@ function normalizeReference(
 		if (!allowed.test(mimeType))
 			throw new OfficialProviderError(
 				"INVALID_MEDIA_REFERENCE",
-				`Seedance 2.0 ${kind} reference MIME type is unsupported.`,
+				`Seedance ${kind} reference MIME type is unsupported.`,
 			);
-		const bytes = safeBase64(reference.base64, `Seedance 2.0 ${kind} reference`);
+		const bytes = safeBase64(reference.base64, `Seedance ${kind} reference`);
 		const maxBytes = kind === "image" ? MAX_IMAGE_BYTES : MAX_AUDIO_BYTES;
 		if (bytes.byteLength > maxBytes)
 			throw new OfficialProviderError(
 				"INVALID_MEDIA_REFERENCE",
-				`Seedance 2.0 ${kind} reference exceeds its size limit.`,
+				`Seedance ${kind} reference exceeds its size limit.`,
 			);
 		inlineBytes.push(bytes.byteLength);
 		return `data:${mimeType};base64,${Buffer.from(bytes).toString("base64")}`;
@@ -341,14 +349,14 @@ function normalizeReference(
 	if (!reference.url)
 		throw new OfficialProviderError(
 			"INVALID_MEDIA_REFERENCE",
-			`Seedance 2.0 ${kind} reference is missing its URL or base64 data.`,
+			`Seedance ${kind} reference is missing its URL or base64 data.`,
 		);
 	if (reference.url.startsWith("asset://")) {
 		if (!/^asset:\/\/[A-Za-z0-9._:-]{1,180}$/u.test(reference.url))
-			throw new OfficialProviderError("INVALID_MEDIA_REFERENCE", "Seedance 2.0 asset reference ID is invalid.");
+			throw new OfficialProviderError("INVALID_MEDIA_REFERENCE", "Seedance asset reference ID is invalid.");
 		return reference.url;
 	}
-	return referenceValue(reference, `Seedance 2.0 ${kind} reference`);
+	return referenceValue(reference, `Seedance ${kind} reference`);
 }
 
 function withExplicitStyleAndCamera(prompt: string, params: Record<string, unknown>): string {
@@ -399,7 +407,7 @@ async function validateReferenceHosts(urls: string[], runtime: SeedanceRuntimeOp
 		} catch {
 			throw new OfficialProviderError(
 				"INVALID_MEDIA_REFERENCE",
-				"A Seedance 2.0 reference host could not be verified as public.",
+				"A Seedance reference host could not be verified as public.",
 			);
 		}
 		if (
@@ -408,7 +416,7 @@ async function validateReferenceHosts(urls: string[], runtime: SeedanceRuntimeOp
 		) {
 			throw new OfficialProviderError(
 				"INVALID_MEDIA_REFERENCE",
-				"A Seedance 2.0 reference resolves to a non-public address.",
+				"A Seedance reference resolves to a non-public address.",
 			);
 		}
 	}
@@ -452,8 +460,7 @@ function assertAllowedParams(params: Record<string, unknown>): void {
 		"reference_audios",
 	]);
 	const unknown = Object.keys(params).find((key) => !supported.has(key));
-	if (unknown)
-		throw new OfficialProviderError("INVALID_INPUT", `Seedance 2.0 does not support the ${unknown} parameter.`);
+	if (unknown) throw new OfficialProviderError("INVALID_INPUT", `Seedance does not support the ${unknown} parameter.`);
 }
 
 function isPublicAddress(address: string): boolean {

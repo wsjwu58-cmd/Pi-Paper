@@ -5,6 +5,7 @@ import type { OfficialGenerationInput, OfficialGenerationOptions } from "./types
 export const XAI_VIDEO_PROVIDER_ID = "xai";
 export const XAI_GROK_IMAGINE_VIDEO_MODEL_ID = "grok-imagine-video";
 export const XAI_GROK_IMAGINE_VIDEO_15_MODEL_ID = "grok-imagine-video-1.5";
+const VIDEO_15_MODELS = [XAI_GROK_IMAGINE_VIDEO_15_MODEL_ID, "grok-imagine-video-1.5-lite"];
 export const XAI_VIDEO_BASE_URL = "https://api.x.ai/v1";
 
 interface XaiVideoRequest {
@@ -115,7 +116,7 @@ export function buildXaiVideoRequest(input: OfficialGenerationInput): XaiVideoRe
 			throw new OfficialProviderError("INVALID_INPUT", "The xAI video resolution is invalid.");
 		}
 		const resolution = params.resolution.toLowerCase();
-		if (resolution === "1080p" && input.modelId !== XAI_GROK_IMAGINE_VIDEO_15_MODEL_ID) {
+		if (resolution === "1080p" && !VIDEO_15_MODELS.includes(input.modelId)) {
 			throw new OfficialProviderError(
 				"UNSUPPORTED_INPUT_MODE",
 				"xAI 1080p video output is only available for Grok Imagine Video 1.5.",
@@ -136,7 +137,7 @@ function assertXaiVideoInput(input: OfficialGenerationInput): void {
 	if (
 		input.providerId !== XAI_VIDEO_PROVIDER_ID ||
 		input.modality !== "video" ||
-		![XAI_GROK_IMAGINE_VIDEO_MODEL_ID, XAI_GROK_IMAGINE_VIDEO_15_MODEL_ID].includes(input.modelId)
+		![XAI_GROK_IMAGINE_VIDEO_MODEL_ID, ...VIDEO_15_MODELS].includes(input.modelId)
 	) {
 		throw new OfficialProviderError("MODEL_UNAVAILABLE", "The configured xAI video model is unavailable.");
 	}

@@ -19,7 +19,12 @@ import {
 	resolveBaseUrl,
 	safeBase64,
 } from "./http.ts";
-import { generateAgnesFlashImage, generateGptImage25, generateGrokImagine } from "./official-images-next-models.ts";
+import {
+	GPT_IMAGE_VARIANTS,
+	generateAgnesFlashImage,
+	generateGptImage25,
+	generateGrokImagine,
+} from "./official-images-next-models.ts";
 import { generateZhipuImage } from "./official-images-zhipu.ts";
 import type {
 	OfficialGenerationInput,
@@ -38,8 +43,7 @@ export async function generateOfficialImage(
 		case "zhipu":
 			return generateZhipuImage(input, options);
 		case "openai":
-			if (["gpt-image-2.5-flare", "gpt-image-2.5-sunburst"].includes(input.modelId))
-				return generateGptImage25(input, options);
+			if (GPT_IMAGE_VARIANTS.includes(input.modelId)) return generateGptImage25(input, options);
 			return generateOpenAiImage(input, options);
 		case "xai":
 			return generateGrokImagine(input, options);
@@ -483,16 +487,19 @@ async function generateArkImage(
 	if (model.kind === "pro" && sequential !== undefined)
 		throw new OfficialProviderError(
 			"UNSUPPORTED_IMAGE_PARAMETER",
-			"Seedream 5.0 Pro does not support sequential image generation.",
+			"Seedream 5.0 Pro / 5.5 does not support sequential image generation.",
 		);
 	const sequentialOptions = validateSequentialOptions(params.sequential_image_generation_options, refs.length, model);
 	if (model.kind === "pro" && sequentialOptions)
 		throw new OfficialProviderError(
 			"UNSUPPORTED_IMAGE_PARAMETER",
-			"Seedream 5.0 Pro does not support sequential image generation options.",
+			"Seedream 5.0 Pro / 5.5 does not support sequential image generation options.",
 		);
 	if (model.kind === "pro" && n !== undefined && n !== 1)
-		throw new OfficialProviderError("UNSUPPORTED_IMAGE_COUNT", "Seedream 5.0 Pro generates one image per request.");
+		throw new OfficialProviderError(
+			"UNSUPPORTED_IMAGE_COUNT",
+			"Seedream 5.0 Pro / 5.5 generates one image per request.",
+		);
 	if (model.kind === "lite" && n !== undefined && n !== 1 && sequential !== "auto") {
 		throw new OfficialProviderError(
 			"UNSUPPORTED_IMAGE_COUNT",
@@ -546,7 +553,7 @@ async function generateArkImage(
 	} else if (sequentialOptions) {
 		throw new OfficialProviderError(
 			"UNSUPPORTED_IMAGE_PARAMETER",
-			"Seedream 5.0 Pro does not support sequential image generation options.",
+			"Seedream 5.0 Pro / 5.5 does not support sequential image generation options.",
 		);
 	}
 	const response = await officialJson<ArkImageResponse>(
@@ -837,7 +844,7 @@ function googleImageModel(modelId: string): GoogleImageModel {
 type ArkImageModel = { kind: "pro" | "lite"; maximumReferences: number; sizes: readonly string[] };
 
 function arkImageModel(modelId: string): ArkImageModel {
-	if (modelId === "doubao-seedream-5-0-pro-260628") {
+	if (["doubao-seedream-5-0-pro-260628", "doubao-seedream-5-5-261028"].includes(modelId)) {
 		return { kind: "pro", maximumReferences: 10, sizes: ["1K", "1.5K", "2K"] };
 	}
 	if (["doubao-seedream-5-0-260128", "doubao-seedream-5-0-lite-260128"].includes(modelId)) {
@@ -1211,7 +1218,7 @@ function validateSeedreamSize(size: string | undefined, model: ArkImageModel): v
 	if (!dimensions)
 		throw new OfficialProviderError(
 			"UNSUPPORTED_IMAGE_SIZE",
-			`${model.kind === "pro" ? "Seedream 5.0 Pro" : "Seedream 5.0 Lite"} does not support size ${size}.`,
+			`${model.kind === "pro" ? "Seedream 5.0 Pro / 5.5" : "Seedream 5.0 Lite"} does not support size ${size}.`,
 		);
 	const [width, height] = dimensions;
 	const pixels = width * height;
@@ -1221,7 +1228,7 @@ function validateSeedreamSize(size: string | undefined, model: ArkImageModel): v
 	if (pixels < minimum || pixels > maximum || ratio < 1 / 16 || ratio > 16) {
 		throw new OfficialProviderError(
 			"UNSUPPORTED_IMAGE_SIZE",
-			`${model.kind === "pro" ? "Seedream 5.0 Pro" : "Seedream 5.0 Lite"} custom dimensions exceed the documented pixel or aspect-ratio bounds.`,
+			`${model.kind === "pro" ? "Seedream 5.0 Pro / 5.5" : "Seedream 5.0 Lite"} custom dimensions exceed the documented pixel or aspect-ratio bounds.`,
 		);
 	}
 }

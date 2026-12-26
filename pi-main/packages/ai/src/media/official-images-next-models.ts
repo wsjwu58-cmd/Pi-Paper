@@ -36,12 +36,19 @@ const COMMON_IMAGE_PARAMS = [
 	"upstreamNodeIds",
 ] as const;
 
+export const GPT_IMAGE_VARIANTS = [
+	"gpt-image-2.5-flare",
+	"gpt-image-2.5-sunburst",
+	"gpt-image-2.6-flare",
+	"gpt-image-2.6-sunburst",
+];
+
 export async function generateGptImage25(
 	input: OfficialGenerationInput,
 	options: OfficialGenerationOptions,
 ): Promise<OfficialGenerationResult> {
-	if (input.providerId !== "openai" || !["gpt-image-2.5-flare", "gpt-image-2.5-sunburst"].includes(input.modelId)) {
-		throw new OfficialProviderError("UNSUPPORTED_MODEL", "Choose a verified GPT-Image-2.5 Flare or Sunburst model.");
+	if (input.providerId !== "openai" || !GPT_IMAGE_VARIANTS.includes(input.modelId)) {
+		throw new OfficialProviderError("UNSUPPORTED_MODEL", "Choose a verified GPT Image Flare or Sunburst model.");
 	}
 	const params = input.params ?? {};
 	assertParams(params, [
@@ -57,13 +64,13 @@ export async function generateGptImage25(
 	const references = request.references.filter((reference) => reference.role !== "mask");
 	const masks = request.references.filter((reference) => reference.role === "mask");
 	if (masks.length > 1)
-		throw new OfficialProviderError("REFERENCE_LIMIT", "GPT-Image-2.5 accepts at most one mask image.");
+		throw new OfficialProviderError("REFERENCE_LIMIT", "GPT Image accepts at most one mask image.");
 	const edit = operation === "edit" || references.length > 0;
 	if (operation === "edit" && references.length === 0)
-		throw new OfficialProviderError("IMAGE_REQUIRED", "GPT-Image-2.5 editing requires at least one source image.");
+		throw new OfficialProviderError("IMAGE_REQUIRED", "GPT Image editing requires at least one source image.");
 	const count = integerAlias(params, ["count", "n", "num_images"], 1, 4) ?? 1;
 	if (references.length > 16)
-		throw new OfficialProviderError("REFERENCE_LIMIT", "GPT-Image-2.5 accepts at most 16 source images.");
+		throw new OfficialProviderError("REFERENCE_LIMIT", "GPT Image accepts at most 16 source images.");
 	const size = imageSize(params);
 	const quality = stringEnum(params.quality, "quality", ["auto", "low", "medium", "high", "xhigh", "max"]);
 	const background = stringEnum(params.background, "background", ["auto", "transparent", "opaque"]);
@@ -100,13 +107,13 @@ export async function generateGptImage25(
 			if (!reference.base64)
 				throw new OfficialProviderError(
 					"REFERENCE_UPLOAD_REQUIRED",
-					"GPT-Image-2.5 edits require validated local image bytes; URL references must first be imported into the project.",
+					"GPT Image edits require validated local image bytes; URL references must first be imported into the project.",
 				);
 			const mimeType = imageMime(reference);
 			if (!["image/png", "image/jpeg", "image/webp"].includes(mimeType))
 				throw new OfficialProviderError(
 					"INVALID_MEDIA_REFERENCE",
-					"GPT-Image-2.5 edit references must be PNG, JPEG, or WebP.",
+					"GPT Image edit references must be PNG, JPEG, or WebP.",
 				);
 			form.append(
 				"image[]",
@@ -116,10 +123,7 @@ export async function generateGptImage25(
 		}
 		if (masks[0]) {
 			if (!masks[0].base64 || imageMime(masks[0]) !== "image/png")
-				throw new OfficialProviderError(
-					"INVALID_MEDIA_REFERENCE",
-					"GPT-Image-2.5 masks must be validated PNG bytes.",
-				);
+				throw new OfficialProviderError("INVALID_MEDIA_REFERENCE", "GPT Image masks must be validated PNG bytes.");
 			form.append(
 				"mask",
 				new Blob([Buffer.from(safeBase64(masks[0].base64, "Image mask"))], { type: "image/png" }),
@@ -147,7 +151,7 @@ export async function generateGptImage25(
 		return [];
 	});
 	if (!outputs.length)
-		throw new OfficialProviderError("EMPTY_PROVIDER_RESPONSE", "OpenAI returned no GPT-Image-2.5 output.");
+		throw new OfficialProviderError("EMPTY_PROVIDER_RESPONSE", "OpenAI returned no GPT Image output.");
 	return { outputs, ...(response.usage ? { usage: numericUsage(response.usage) } : {}) };
 }
 
@@ -452,7 +456,7 @@ function imageSize(params: Record<string, unknown>): string | undefined {
 	if (!match)
 		throw new OfficialProviderError(
 			"UNSUPPORTED_IMAGE_SIZE",
-			"GPT-Image-2.5 size must be auto, 1K, 2K, or validated WxH dimensions.",
+			"GPT Image size must be auto, 1K, 2K, or validated WxH dimensions.",
 		);
 	const width = Number(match[1]);
 	const height = Number(match[2]);
@@ -467,7 +471,7 @@ function imageSize(params: Record<string, unknown>): string | undefined {
 	) {
 		throw new OfficialProviderError(
 			"UNSUPPORTED_IMAGE_SIZE",
-			"GPT-Image-2.5 dimensions must meet the documented multiple-of-16, size, and aspect-ratio bounds.",
+			"GPT Image dimensions must meet the documented multiple-of-16, size, and aspect-ratio bounds.",
 		);
 	}
 	if (ratio) {
@@ -490,7 +494,7 @@ function parseRatio(value: string): [number, number] {
 	if (width / height < 1 / 3 || width / height > 3)
 		throw new OfficialProviderError(
 			"UNSUPPORTED_IMAGE_ASPECT_RATIO",
-			"GPT-Image-2.5 aspect ratio must be from 1:3 to 3:1.",
+			"GPT Image aspect ratio must be from 1:3 to 3:1.",
 		);
 	return [width, height];
 }
@@ -502,7 +506,7 @@ function fitOpenAiDimensions(ratioWidth: number, ratioHeight: number, area: numb
 	if (Math.max(width, height) > 3840 || width * height < 655_360 || width * height > 8_294_400)
 		throw new OfficialProviderError(
 			"UNSUPPORTED_IMAGE_SIZE",
-			"The requested image size exceeds documented GPT-Image-2.5 bounds.",
+			"The requested image size exceeds documented GPT Image bounds.",
 		);
 	return `${width}x${height}`;
 }

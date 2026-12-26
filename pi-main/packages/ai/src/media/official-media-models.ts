@@ -419,7 +419,15 @@ export const OFFICIAL_MEDIA_MODELS: Record<string, Record<string, unknown>> = {
 	},
 };
 
+export const SEEDANCE_26_VARIANTS = [
+	["Seedance 2.6", "doubao-seedance-2-6-261215", "volcengine-ark", ["720p", "1080p", "4k"]],
+	["Seedance 2.6 Flash", "doubao-seedance-2-6-flash-261215", "volcengine-ark", ["480p", "720p", "1080p"]],
+	["BytePlus Seedance 2.6", "dreamina-seedance-2-6-261215", "byteplus", ["720p", "1080p", "4k"]],
+	["BytePlus Seedance 2.6 Flash", "dreamina-seedance-2-6-flash-261215", "byteplus", ["480p", "720p", "1080p"]],
+] as const;
+
 for (const [name, id, providerId, resolutions] of [
+	...SEEDANCE_26_VARIANTS,
 	["Seedance 2.0", "doubao-seedance-2-0-260128", "volcengine-ark", ["480p", "720p", "1080p", "4k"]],
 	["Seedance 2.0 Fast", "doubao-seedance-2-0-fast-260128", "volcengine-ark", ["480p", "720p"]],
 	["Seedance 2.0 Mini", "doubao-seedance-2-0-mini-260615", "volcengine-ark", ["480p", "720p"]],
@@ -438,9 +446,10 @@ for (const [name, id, providerId, resolutions] of [
 			acceptedResolutions: [...resolutions],
 			acceptedAspectRatios: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16", "adaptive"],
 			minimumDuration: 4,
-			maximumDuration: 15,
+			maximumDuration: id.includes("-2-6-") ? 30 : 15,
 			supportsGenerateAudio: true,
 			maximumReferences: 50,
+			firstLastFrameAspectRatio: "adaptive",
 		},
 	};
 }
@@ -493,13 +502,24 @@ OFFICIAL_MEDIA_MODELS["Doubao TTS v1"].constraints = {
 };
 (OFFICIAL_MEDIA_MODELS["Vidu Q3 Pro"].constraints as Record<string, unknown>).imageAspectRatio = "adaptive";
 (OFFICIAL_MEDIA_MODELS["Vidu Q3 Pro"].constraints as Record<string, unknown>).firstLastFrameAspectRatio = "adaptive";
-for (const name of [
-	"Seedance 2.0",
-	"Seedance 2.0 Fast",
-	"Seedance 2.0 Mini",
-	"BytePlus Seedance 2.0",
-	"BytePlus Seedance 2.0 Fast",
-	"BytePlus Seedance 2.0 Mini",
-]) {
-	(OFFICIAL_MEDIA_MODELS[name].constraints as Record<string, unknown>).firstLastFrameAspectRatio = "adaptive";
+// Use the common, supported subset of parameters when a new model shares an API.
+for (const [name, family, apiModelId] of [
+	["GPT-Image-2.6 Flare", "GPT-Image-2.5 Flare", "gpt-image-2.6-flare"],
+	["GPT-Image-2.6 Sunburst", "GPT-Image-2.5 Sunburst", "gpt-image-2.6-sunburst"],
+	["Seedream 5.5", "Seedream 5.0 Pro", "doubao-seedream-5-5-261028"],
+	["Wan 3.0 Prime", "Wan 3.0", "wan3.0-video-prime"],
+	["Grok Imagine Video 1.5 Lite", "Grok Imagine Video 1.5", "grok-imagine-video-1.5-lite"],
+	["Fish Audio S3 Pro", "Fish Audio S2 Pro", "s3-pro"],
+] as const) {
+	OFFICIAL_MEDIA_MODELS[name] = { ...structuredClone(OFFICIAL_MEDIA_MODELS[family]), apiModelId };
 }
+OFFICIAL_MEDIA_MODELS["PixVerse V7"] = {
+	...structuredClone(OFFICIAL_MEDIA_MODELS["PixVerse V6"]),
+	apiModelId: "v7",
+	constraints: {
+		...(OFFICIAL_MEDIA_MODELS["PixVerse V6"].constraints as Record<string, unknown>),
+		minimumDuration: 3,
+		maximumDuration: 60,
+		acceptedResolutions: ["480p", "720p", "1080p", "2k"],
+	},
+};

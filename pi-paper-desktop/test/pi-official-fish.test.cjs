@@ -4,9 +4,9 @@ const { pathToFileURL } = require('node:url')
 const path = require('node:path')
 const load = () => import(pathToFileURL(path.join(__dirname, '../../pi-main/packages/ai/src/media/official-audio-fish.ts')).href)
 
-test('Fish S1 and S2 Pro use exact model headers and JSON speech, never inline cloning', async () => {
+test('Fish S1, S2 Pro and S3 Pro use exact model headers and JSON speech, never inline cloning', async () => {
   const { generateFishAudio } = await load()
-  for (const modelId of ['s1', 's2-pro']) {
+  for (const modelId of ['s1', 's2-pro', 's3-pro']) {
     let requests = 0
     const result = await generateFishAudio({ providerId: 'fish-audio', modelId, modality: 'audio', operation: 'speech', prompt: 'hello', params: { speed: 1.2 } }, {
       apiKey: 'fixture-key', credentials: { voiceId: 'voice-fixture' }, fetch: async (url, init) => {

@@ -14,8 +14,8 @@ import { ALIBABA_27_VIDEO_MODEL_IDS, generateAlibaba27Video } from "./official-v
 import { generateKlingVideo } from "./official-video-kling.ts";
 import { generateMiniMaxVideo } from "./official-video-minimax.ts";
 import { generateHailuo23FastVideo, MINIMAX_HAILUO_23_FAST_MODEL_ID } from "./official-video-minimax-hailuo-fast.ts";
-import { generatePixVerseV6Video, PIXVERSE_V6_API_MODEL_ID } from "./official-video-pixverse.ts";
-import { generateSeedance20Video, SEEDANCE_20_MODELS } from "./official-video-seedance-20.ts";
+import { generatePixVerseV6Video } from "./official-video-pixverse.ts";
+import { generateSeedance20Video, supportsSeedanceModel } from "./official-video-seedance-20.ts";
 import { GOOGLE_VEO_31_LITE_MODEL_ID, GOOGLE_VEO_31_MODEL_ID, generateGoogleVeoVideo } from "./official-video-veo.ts";
 import { generateViduVideo, VIDU_Q3_PRO_MODEL_ID } from "./official-video-vidu.ts";
 import { generateWanVideo } from "./official-video-wan.ts";
@@ -94,13 +94,12 @@ export async function generateOfficialVideo(
 	}
 	if (
 		(input.providerId === "volcengine-ark" || input.providerId === "byteplus") &&
-		SEEDANCE_20_MODELS[input.modelId]
+		supportsSeedanceModel(input.modelId)
 	) {
 		return generateSeedance20Video(input, options);
 	}
 	if (input.providerId === "vidu" && input.modelId === VIDU_Q3_PRO_MODEL_ID) return generateViduVideo(input, options);
-	if (input.providerId === "pixverse" && input.modelId === PIXVERSE_V6_API_MODEL_ID)
-		return generatePixVerseV6Video(input, options);
+	if (input.providerId === "pixverse") return generatePixVerseV6Video(input, options);
 	if (input.providerId === "kling") return generateKlingVideo(input, options);
 	if (input.providerId === "xai") return generateXaiVideo(input, options);
 	if (
