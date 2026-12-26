@@ -35,6 +35,46 @@ async function click(selector) {
   await until(`Boolean(${el(selector)}) && !${el(selector)}.disabled && !${el(selector)}.closest('[inert]')`)
   await evaluate(el(selector) + '.click()')
 }
+async function checkProgress() {
+  const progress = el('.react-flow__node[data-id="first"] .vp-generation-progress--visible')
+  const driver = window.webContents.debugger
+  const motion = value => driver.sendCommand('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-reduced-motion', value }],
+  })
+  driver.attach('1.3')
+  try {
+    await motion('no-preference')
+    await until(`${progress}?.classList.contains('vp-generation-progress--running')`)
+    const animations = `${progress}.getAnimations({subtree:true})`
+    await until(`${animations}.some(a => a.animationName === 'vp-generation-sweep' && a.playState === 'running')`)
+    const phases = await evaluate(`${animations}.filter(a => a.animationName === 'vp-generation-sparkle')
+      .map(a => a.effect.getTiming().duration)`)
+    assert.equal(new Set(phases).size, 3)
+    // Sample the real CSS timeline independently of host refresh rate.
+    const sample = time => evaluate(`(() => {
+      for (const a of ${animations}) { a.pause(); a.currentTime = ${time} }
+      const scan = ${progress}.querySelector('.vp-generation-progress__scan')
+      return new DOMMatrix(getComputedStyle(scan).transform).m41
+    })()`)
+    const left = await sample(700)
+    if (output) {
+      await sample(870)
+      await sleep(350)
+      const rect = await evaluate(`(() => {
+        const r = ${progress}.getBoundingClientRect()
+        return { x: Math.round(r.x) - 12, y: Math.round(r.y) - 12, width: Math.round(r.width) + 24, height: Math.round(r.height) + 24 }
+      })()`)
+      const image = await window.webContents.capturePage(rect, { stayHidden: true, stayAwake: true })
+      await fs.writeFile(path.join(output, 'generation.png'), image.toPNG())
+    }
+    const right = await sample(1400)
+    assert.ok(left < 0 && right > 0, 'white light sweeps left to right')
+    await motion('reduce')
+    await until(`${animations}.length === 0 && ${progress}.innerText.includes('生成中')`)
+  } finally {
+    driver.detach()
+  }
+}
 async function main() {
   if (output) await fs.mkdir(output, { recursive: true })
   const store = require(path.join(staged, 'src/project-store.cjs')).createLocalProjectStore()
@@ -79,7 +119,13 @@ async function main() {
   await evaluate(back + '.click()')
   await click('.react-flow__node[data-id="first"]')
   await until("document.body.innerText.includes('ComfyUI')")
+  if (output && await evaluate("Boolean(document.querySelector('.vp-agent-motion [aria-label=关闭对话]'))")) {
+    await click('.vp-agent-motion [aria-label=关闭对话]')
+  }
+  fixture.waiting = true
   await click('button[title="生成"]')
+  await checkProgress()
+  fixture.waiting = false
   const tasks = 'window.vibepaperDesktop.listTasks(' + projectId + ')'
   await until(tasks + ".then(list => list.length && !['queued','running'].includes(list[0].status))")
   const [task] = await evaluate(tasks)
@@ -92,6 +138,7 @@ async function main() {
   assert.ok(fixture.submissions[0].prompt['6'].inputs.text.includes('山间云雾'))
   await until(`window.vibepaperDesktop.loadCanvas(${projectId}, ${JSON.stringify(project.canvasId)})
     .then(c => JSON.stringify(c.nodes).includes(${JSON.stringify(task.taskId)}) && JSON.stringify(c.nodes).includes('succeeded'))`)
+  await until("!document.querySelector('.vp-generation-progress')")
   fixture.close()
   console.log('PASS: local ComfyUI detection, catalog, image node, isolated worker and project PNG')
   app.quit()

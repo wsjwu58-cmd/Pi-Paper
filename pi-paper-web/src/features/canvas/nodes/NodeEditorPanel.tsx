@@ -36,6 +36,7 @@ import { useSoftPresence } from '../canvasMotion'
 import { readNodeDefinition, renderNodeDefinitionPrompt } from '../nodeDefinitionCatalog'
 import type { DesktopCustomNodeInstance } from '@/desktop/desktop-bridge'
 import { CustomExtensionNodeFields, ExtensionNodeContext } from './CustomExtensionNodeFields'
+import { NodeActivityContext } from './generation-progress'
 import { NodeDefinitionFields } from './NodeDefinitionFields'
 import { isDesktopRuntime } from '../canvasPort'
 import { toastError, toastSuccess } from '@/components/ui/Toast'
@@ -902,6 +903,7 @@ function StandardNodeEditorDialog({
     return () => window.removeEventListener('vp-desktop-model-catalog-changed', refresh)
   }, [refetchDesktopCatalog])
   const extensionModels = useContext(ExtensionNodeContext)?.models
+  const setNodeActivity = useContext(NodeActivityContext)
   const desktopModels = useMemo(() => extensionModels?.length
     ? [...desktopCatalog.models, ...extensionModels] : desktopCatalog.models, [desktopCatalog.models, extensionModels])
   const upstream = useUpstreamRefs(nodeId)
@@ -1328,6 +1330,7 @@ function StandardNodeEditorDialog({
       return
     }
     setBusy(true)
+    setNodeActivity?.('submitting')
     setErr('')
     try {
       const { submitNodeTask } = await import('./taskActions')
@@ -1339,7 +1342,6 @@ function StandardNodeEditorDialog({
       if (definition && !definitionPrompt) throw new Error(uiText('请填写节点字段，使生成提示词不为空。'))
       if (!effectivePrompt.trim() && !(desktopMode && selectedDesktopModel?.operation === 'voice-change' && refsForUi.some((ref) => ref.kind === 'audio' && ref.url))) {
         setErr(uiText("请填写提示词或添加参考"))
-        setBusy(false)
         return
       }
       if (selectedDesktopModel?.providerType === 'extension') {
@@ -1422,6 +1424,7 @@ function StandardNodeEditorDialog({
         window.dispatchEvent(new CustomEvent('vp-open-subscription'))
       }
     } finally {
+      setNodeActivity?.(null)
       setBusy(false)
     }
   }

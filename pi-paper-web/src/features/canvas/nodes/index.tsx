@@ -670,7 +670,6 @@ const TextNodeView = memo(function TextNodeView(props: NodeProps<FlowNode>) {
   if (!node) return null
 
   const displayOutput = selected ? outputDraft || outputText : outputText
-  const busy = nodeBusy(node, latest)
   const generationProgress = generationProgressForNode(node, latest, generationReferences)
   const meta = NODE_COLORS.text
 
@@ -737,9 +736,7 @@ const TextNodeView = memo(function TextNodeView(props: NodeProps<FlowNode>) {
       <SplitNodeLayout
         node={node}
         selected={selected}
-        busy={busy}
         generationProgress={generationProgress}
-        generationTaskStatus={latest?.status ?? null}
         accentColor={meta.color}
         label="Text"
         icon={meta.icon}
@@ -798,7 +795,6 @@ const ImageNodeView = memo(function ImageNodeView(props: NodeProps<FlowNode>) {
     return () => window.removeEventListener('vp-plugin-crop', open)
   }, [nodeId, node, authedMediaUrl, mediaUrl])
   if (!node) return null
-  const busy = nodeBusy(node, latest)
   const generationProgress = generationProgressForNode(node, latest, generationReferences)
   const meta = NODE_COLORS.image
 
@@ -838,9 +834,7 @@ const ImageNodeView = memo(function ImageNodeView(props: NodeProps<FlowNode>) {
       <SplitNodeLayout
         node={node}
         selected={selected}
-        busy={busy}
         generationProgress={generationProgress}
-        generationTaskStatus={latest?.status ?? null}
         cropEditing={Boolean(cropRequest)}
         collapsedWidth={Number(node.params.cropPreviewWidth) || (outputs.length > 0 || mediaUrl ? 280 : 204)}
         accentColor={meta.color}
@@ -909,7 +903,6 @@ const VideoNodeView = memo(function VideoNodeView(props: NodeProps<FlowNode>) {
   const remote = typeof out?.meta?.remoteUrl === 'string' ? String(out.meta.remoteUrl) : undefined
   const authedMediaUrl = useAuthedMediaUrl(mediaUrl)
   if (!node) return null
-  const busy = nodeBusy(node, latest)
   const generationProgress = generationProgressForNode(node, latest, generationReferences)
   const meta = NODE_COLORS.video
 
@@ -931,9 +924,7 @@ const VideoNodeView = memo(function VideoNodeView(props: NodeProps<FlowNode>) {
       <SplitNodeLayout
         node={node}
         selected={selected}
-        busy={busy}
         generationProgress={generationProgress}
-        generationTaskStatus={latest?.status ?? null}
         accentColor={meta.color}
         label="Video"
         icon={meta.icon}
@@ -978,7 +969,6 @@ const AudioNodeView = memo(function AudioNodeView(props: NodeProps<FlowNode>) {
   const assetFallback = nodeMediaUrl(node) || (node?.params.referenceUrl as string) || undefined
   const mediaUrl = resolveMediaUrl(out?.url, out?.meta as Record<string, unknown>) ?? assetFallback
   if (!node) return null
-  const busy = nodeBusy(node, latest)
   const generationProgress = generationProgressForNode(node, latest, generationReferences)
   const meta = NODE_COLORS.audio
 
@@ -995,9 +985,7 @@ const AudioNodeView = memo(function AudioNodeView(props: NodeProps<FlowNode>) {
       <SplitNodeLayout
         node={node}
         selected={selected}
-        busy={busy}
         generationProgress={generationProgress}
-        generationTaskStatus={latest?.status ?? null}
         accentColor={meta.color}
         label="Audio"
         icon={meta.icon}
@@ -1202,9 +1190,8 @@ const ComposeNodeView = memo(function ComposeNodeView(props: NodeProps<FlowNode>
       <SplitNodeLayout
         node={node}
         selected={selected}
-        busy={busy}
+        submitting={busySubmit}
         generationProgress={generationProgress}
-        generationTaskStatus={latest?.status ?? null}
         accentColor={meta.color}
         label="Compose"
         icon={Clapperboard}

@@ -1,5 +1,12 @@
+import { createContext } from 'react'
+
 export type GenerationProgressStatus = 'queued' | 'running'
 export type GenerationModality = 'text' | 'image' | 'video' | 'audio' | 'compose'
+
+// Local actions can start before a task exists, and an extension may never create one.
+// Keep this state in the preview, out of the persisted task and node status.
+export type NodeActivity = 'submitting' | 'executing'
+export const NodeActivityContext = createContext<((activity: NodeActivity | null) => void) | null>(null)
 
 export interface GenerationReferencePreview {
   /** Already resolved for display by the caller. */

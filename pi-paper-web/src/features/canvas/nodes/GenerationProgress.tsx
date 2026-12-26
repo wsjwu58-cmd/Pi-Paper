@@ -1,7 +1,7 @@
 import { t as uiText, useUiLanguage } from '@/lib/i18n'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Clapperboard } from 'lucide-react'
-import type { GenerationModality, GenerationProgressInput } from './generation-progress'
+import type { GenerationModality, GenerationProgressInput, NodeActivity } from './generation-progress'
 import { formatElapsedSeconds, getElapsedSeconds } from './generation-progress'
 import {
   AudioNodeIcon,
@@ -19,7 +19,11 @@ const modalityMeta: Record<GenerationModality, { label: string; Icon: NodeIconCo
   compose: { label: '视频合成', Icon: Clapperboard },
 }
 
-export function GenerationProgress({ status, modality, startedAt, references = [] }: GenerationProgressInput) {
+type ProgressProps = Pick<GenerationProgressInput, 'modality' | 'startedAt' | 'references'> & {
+  status: GenerationProgressInput['status'] | NodeActivity
+}
+
+export function GenerationProgress({ status, modality, startedAt, references = [] }: ProgressProps) {
   useUiLanguage()
   const rootRef = useRef<HTMLDivElement>(null)
   const [visible, setVisible] = useState(false)
@@ -30,9 +34,12 @@ export function GenerationProgress({ status, modality, startedAt, references = [
     return seconds == null ? null : formatElapsedSeconds(seconds)
   }, [now, startedAt])
   const previews = references.filter((reference) => Boolean(reference.src)).slice(0, 4)
-  const stateLabel = status === 'queued'
-    ? startedAt ? uiText("排队中") : uiText("提交中")
-    : startedAt ? uiText("生成中") : uiText("读取任务状态")
+  const stateLabel = {
+    submitting: uiText("提交中"),
+    executing: uiText("执行中"),
+    queued: startedAt ? uiText("排队中") : uiText("提交中"),
+    running: startedAt ? uiText("生成中") : uiText("读取任务状态"),
+  }[status]
 
   useEffect(() => {
     const element = rootRef.current
@@ -47,11 +54,11 @@ export function GenerationProgress({ status, modality, startedAt, references = [
   }, [])
 
   useEffect(() => {
-    if (!visible) return
+    if (!visible || !startedAt) return
     setNow(Date.now())
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(timer)
-  }, [visible])
+  }, [visible, startedAt])
 
   return (
     <div
@@ -84,20 +91,17 @@ export function GenerationProgress({ status, modality, startedAt, references = [
           )
         ))}
       </div>
-      <div className="vp-generation-progress__scrim" aria-hidden="true" />
-      <div className="vp-generation-progress__scan" aria-hidden="true" />
-      <div className="vp-generation-progress__center">
-        <div className="vp-generation-progress__icon" aria-hidden="true">
-          <meta.Icon size={19} strokeWidth={1.8} />
-        </div>
-        <span className="vp-generation-progress__modality">{uiText(meta.label)}</span>
+      <div className="vp-generation-progress__particles" aria-hidden="true">
+        <span />
+        <span />
+        <span />
       </div>
+      <div className="vp-generation-progress__scan" aria-hidden="true" />
+      <meta.Icon className="vp-generation-progress__icon" size={52} strokeWidth={1.65} aria-hidden="true" />
       <span className="vp-generation-progress__state">
         {stateLabel}
       </span>
-      <span className="vp-generation-progress__elapsed">
-        {elapsed ? uiText("已用时 {0}", { 0: elapsed }) : ''}
-      </span>
+      {elapsed && <span className="vp-generation-progress__elapsed">{uiText("已用时 {0}", { 0: elapsed })}</span>}
     </div>
   )
 }

@@ -1,5 +1,5 @@
 import { t as uiText, useUiLanguage } from '@/lib/i18n'
-import { useRef, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { Handle, Position } from '@xyflow/react'
 import { ArrowUpFromLine } from 'lucide-react'
 import type { NodeIconComponent } from './NodeTypeIcons'
@@ -7,8 +7,7 @@ import type { NodePayload } from '@/lib/types'
 import { sid } from '@/lib/ids'
 import { statusBadge } from './NodeShell'
 import { GenerationProgress } from './GenerationProgress'
-import type { GenerationProgressInput } from './generation-progress'
-import { resolveGenerationProgressStatus } from './generation-progress'
+import { NodeActivityContext, resolveGenerationProgressStatus, type GenerationModality, type GenerationProgressInput, type NodeActivity } from './generation-progress'
 import './generation-progress.css'
 import { SoftCollapse, useAnimatedNodeGeometry, useNodeArrival } from '../canvasMotion'
 import { readNodeDefinition } from '../nodeDefinitionCatalog'
@@ -16,7 +15,8 @@ import { readNodeDefinition } from '../nodeDefinitionCatalog'
 export function SplitNodeLayout({
   node,
   selected,
-  busy,
+  busy = false,
+  submitting = false,
   accentColor,
   label,
   icon: Icon,
@@ -29,12 +29,13 @@ export function SplitNodeLayout({
   mediaFrame,
   collapsedWidth = 280,
   generationProgress,
-  generationTaskStatus,
   cropEditing = false,
 }: {
   node: NodePayload
   selected: boolean
-  busy: boolean
+  /** Older workspace callers only expose the active flag. */
+  busy?: boolean
+  submitting?: boolean
   accentColor: string
   label: string
   icon: NodeIconComponent
@@ -55,8 +56,6 @@ export function SplitNodeLayout({
   collapsedWidth?: number
   /** A real queued/running task from the node task feed. */
   generationProgress?: GenerationProgressInput | null
-  /** Latest real task state, including terminal states, for stale node status suppression. */
-  generationTaskStatus?: string | null
   /** Inline crop controls extend the selected image frame and need to remain visible. */
   cropEditing?: boolean
 }) {
@@ -67,6 +66,7 @@ export function SplitNodeLayout({
   const custom = node.params.customNode as { title?: string } | undefined
   const expanded = selected
   const shellRef = useRef<HTMLDivElement>(null)
+  const [activity, setActivity] = useState<NodeActivity | null>(null)
   useAnimatedNodeGeometry(nodeId, shellRef)
   const arrivalClass = useNodeArrival(nodeId)
   const nodeExecutionStatus = String(node.execStatus || node.status || '').toLowerCase()
@@ -78,7 +78,13 @@ export function SplitNodeLayout({
         node.currentOutputId,
       )
     : null
-  const showLegacyBusy = !cropEditing && busy && generationTaskStatus === undefined && !progressStatus
+  const localActivity: NodeActivity | null = submitting ? 'submitting' : busy ? 'executing' : activity
+  const progress = generationProgress && progressStatus
+    ? { ...generationProgress, status: progressStatus }
+    : !cropEditing && localActivity
+      ? { modality: node.type as GenerationModality, status: localActivity }
+      : null
+  const fullPreview = Boolean(mediaFrame || progress)
 
   const showStatusBadge = expanded || ['queued', 'running', 'failed'].includes(nodeExecutionStatus)
   const displayTitle =
@@ -105,7 +111,7 @@ export function SplitNodeLayout({
         </div>
         <div
           className={`relative w-full ${cropEditing ? 'overflow-visible' : 'overflow-hidden'} rounded-[16px] bg-white shadow-[0_8px_28px_rgba(15,23,42,0.10)] ring-1 ${ringCls}`}
-          style={{ outline: node.status === 'running' ? `2px solid ${accentColor}` : undefined }}
+          style={{ outline: progress ? '1px solid rgb(140 145 156 / 28%)' : node.status === 'running' ? `2px solid ${accentColor}` : undefined }}
         >
           <Handle
             type="target"
@@ -121,9 +127,9 @@ export function SplitNodeLayout({
               )
             }}
           />
-          <div className={mediaFrame ? 'p-0' : expanded ? 'px-3 py-2.5' : 'px-3.5 py-3'}>
+          <div className={fullPreview ? 'p-0' : expanded ? 'px-3 py-2.5' : 'px-3.5 py-3'}>
             {expanded && !custom && topUpload && (
-              <div className={mediaFrame ? 'absolute right-2 top-2 z-10' : 'mb-1.5 flex justify-end'}>
+              <div className={fullPreview ? 'absolute right-2 top-2 z-10' : 'mb-1.5 flex justify-end'}>
                 <label
                   className={`nodrag nowheel flex h-6 w-6 items-center justify-center rounded-lg bg-[#f0f0f2] ring-1 ring-black/6 ${topUpload.unavailableReason ? 'cursor-not-allowed text-[#b0b0b8]' : 'cursor-pointer text-[#888] hover:bg-[#e8e8ec]'}`}
                   title={topUpload.unavailableReason || uiText("上传素材")}
@@ -161,18 +167,13 @@ export function SplitNodeLayout({
                   ? `relative flex w-full items-start justify-center ${cropEditing ? 'overflow-visible' : 'overflow-hidden'}`
                   : mediaFrame === 'fill'
                     ? 'relative flex w-full items-center justify-center overflow-hidden'
-                    : progressStatus
+                    : progress
                       ? 'relative flex aspect-video w-full min-h-[120px] max-h-none items-start justify-center overflow-hidden'
                       : `relative flex ${expanded ? topMinHeight : topMinHeightCollapsed} max-h-[160px] items-start justify-center overflow-hidden`
               }
             >
               {topContent}
-              {!cropEditing && generationProgress && progressStatus ? (
-                <GenerationProgress {...generationProgress} status={progressStatus} />
-              ) : showLegacyBusy ? (
-                <div className="absolute inset-0 flex items-center justify-center bg-white/60 text-[12px] font-bold text-[#555]">
-                  {uiText("生成中…")}</div>
-              ) : null}
+              {progress && <GenerationProgress {...progress} />}
             </div>
           </div>
           <Handle
@@ -198,7 +199,7 @@ export function SplitNodeLayout({
           </div>
 
           <div className={`w-full rounded-[20px] bg-white shadow-[0_8px_28px_rgba(15,23,42,0.12)] ring-1 ${ringCls}`}>
-            {bottom}
+            <NodeActivityContext.Provider value={setActivity}>{bottom}</NodeActivityContext.Provider>
           </div>
 
           {extra}

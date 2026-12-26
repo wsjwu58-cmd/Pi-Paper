@@ -3,6 +3,7 @@ import type { DesktopModelInfo } from '@/desktop/providerModels'
 import type { DesktopCustomNodeInstance, RegisteredExtensionNodeType } from '@/desktop/desktop-bridge'
 import { t as uiText } from '@/lib/i18n'
 import { schemaFields } from '../customNodeExtensions'
+import { NodeActivityContext } from './generation-progress'
 
 export const ExtensionNodeContext = createContext<{
   catalog: RegisteredExtensionNodeType[]
@@ -35,6 +36,7 @@ export function CustomExtensionNodeFields({ nodeId, instance, onChange }: {
   nodeId: string; instance: DesktopCustomNodeInstance; onChange: (values: Values) => void
 }) {
   const host = useContext(ExtensionNodeContext)
+  const setNodeActivity = useContext(NodeActivityContext)
   const available = host?.catalog.some(item => item.extensionId === instance.extensionId
     && item.id === instance.nodeTypeId && item.baseType === instance.baseType)
   const snapshot = instance.fallbackSnapshot
@@ -48,6 +50,10 @@ export function CustomExtensionNodeFields({ nodeId, instance, onChange }: {
     <div className="break-words text-[#777]">{snapshot.summary} · {new Date(snapshot.capturedAt).toLocaleString()}
       {snapshot.outputText && <p className="line-clamp-3 whitespace-pre-wrap">{snapshot.outputText}</p>}</div>
     {available && <button type="button" disabled={host?.busy} className="rounded-lg bg-[#222] px-3 py-2 text-white disabled:opacity-50"
-      onClick={() => void host?.onExecuteCustomNode(nodeId)}>{uiText('执行节点')}</button>}
+      onClick={async () => {
+        setNodeActivity?.('executing')
+        try { await host?.onExecuteCustomNode(nodeId) }
+        finally { setNodeActivity?.(null) }
+      }}>{uiText('执行节点')}</button>}
   </div>
 }
