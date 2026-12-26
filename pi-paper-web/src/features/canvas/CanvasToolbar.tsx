@@ -452,10 +452,11 @@ function ToolButton({
     <button
       onClick={onClick}
       title={title}
+      aria-pressed={active}
       className={cn(
         'flex h-10 w-10 items-center justify-center rounded-full transition',
         active
-          ? 'bg-white text-[#1a1c24]'
+          ? 'bg-[var(--canvas-tool-active,white)] text-[#1a1c24]'
           : 'text-white/75 hover:bg-white/10 hover:text-white',
       )}
     >

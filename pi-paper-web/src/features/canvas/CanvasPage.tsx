@@ -2699,7 +2699,7 @@ function CanvasPageInner({ canvasId }: { canvasId: string }) {
         className="vp-dot-grid"
       >
         <Background gap={20} size={1} color="var(--canvas-grid)" />
-        <MiniMap pannable zoomable className="!bg-white" nodeStrokeColor="#111" />
+        <MiniMap pannable zoomable className="vp-canvas-minimap" style={agentOpen ? undefined : { marginRight: 76 }} />
         <Controls showInteractive={false} />
         <CanvasGroupView
           groups={groups}

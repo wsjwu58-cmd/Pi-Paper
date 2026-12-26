@@ -95,7 +95,7 @@ export function AgentLauncher({ onOpen }: { onOpen: () => void }) {
         onClick={onOpen}
         className="group/agent-launcher relative z-0 inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full border border-zinc-300/50 bg-white p-1 text-xs text-zinc-950 shadow-[0_4px_12px_rgb(0_0_0_/_0.05)] transition-all duration-300 hover:border-zinc-400 hover:bg-white"
       >
-        <img alt="" className="size-8 object-contain" src="/paper-agent.svg" />
+        <img alt="" className="vp-agent-launcher-icon size-8 object-contain" src="/paper-agent.svg" />
       </button>
     </span>
   )

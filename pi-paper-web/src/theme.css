@@ -65,6 +65,7 @@ html[data-theme='dark'] {
   --canvas-hover: #ffffff12;
   --canvas-active: #e1e8f4;
   --canvas-active-text: #181e29;
+  --canvas-tool-active: var(--color-vp-accent);
   --vp-surface-solid: #22262f;
   --vp-surface-soft: #2c313c;
   --vp-input-surface: #1b1f27;
@@ -78,8 +79,8 @@ html[data-theme='dark'] {
 }
 
 html[data-theme='dark'] .vp-hub-shell { background: var(--bg-primary); }
-/* Keep status pairs, previews and hover states legible in hub pages and dialogs. */
-html[data-theme='dark'] :is(.vp-workspace, .vp-hub-shell, [role='dialog']) {
+/* Status pairs in history, dialogs and the corresponding canvas nodes. */
+html[data-theme='dark'] :is(.vp-workspace, .vp-hub-shell, .vp-node-shell, [role='dialog']) {
   --color-slate-50: #292f3b;
   --color-slate-100: #323a46;
   --color-slate-200: #39414d;
@@ -197,6 +198,20 @@ html[data-theme='dark'] .vp-media-duration-slider::-webkit-slider-thumb { backgr
 html[data-theme='dark'] .vp-media-duration-slider::-moz-range-thumb { background: #dce7f9; }
 html[data-theme='dark'] .react-flow__handle { border-color: #22262f; }
 html[data-theme='dark'] .react-flow__controls-button svg { fill: currentColor; }
+.vp-canvas-minimap {
+  --xy-minimap-node-stroke-color: #111;
+  overflow: hidden;
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px var(--canvas-border), 0 4px 14px rgb(0 0 0 / 9%);
+}
+html[data-theme='dark'] .vp-canvas-minimap {
+  --xy-minimap-background-color: var(--vp-surface-solid);
+  --xy-minimap-node-background-color: #687b96;
+  --xy-minimap-node-stroke-color: #a7bad3;
+  --xy-minimap-mask-background-color: rgb(7 12 20 / 60%);
+  --xy-minimap-mask-stroke-color: #8194b2;
+}
+html[data-theme='dark'] .vp-agent-launcher-icon { filter: invert(1); }
 html[data-theme='dark'] .vp-agent-motion img[src$='paper-agent-cat.svg'] { filter: invert(1); }
 .vp-brand-mark[data-brand='openai'] img { transform: scale(1.4); }
 .vp-brand-mark[data-brand='elevenlabs'] img { transform: scale(2.6); }
