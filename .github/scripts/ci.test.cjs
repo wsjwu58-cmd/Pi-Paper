@@ -28,6 +28,9 @@ test('runtime paths include renderer dependencies, skills, lockfiles and marketp
     assert.deepEqual(classify([file]), { runtime: true, docker: false })
   }
 })
+test('the digital human source bundled into the desktop worker triggers runtime checks', () => {
+  assert.deepEqual(classify(['examples/extensions/digital-human/extensions/index.ts']), { runtime: true, docker: false })
+})
 test('workflow changes and scheduled/release runs validate all paths', () => {
   assert.deepEqual(classify(['.github/workflows/ci.yml']), { runtime: true, docker: true })
   assert.deepEqual(classify([], true), { runtime: true, docker: true })

@@ -5,6 +5,7 @@ RUN corepack enable && corepack prepare pnpm@9.15.9 --activate
 COPY pi-main/ pi-main/
 COPY pi-paper-web/ pi-paper-web/
 COPY pi-paper-desktop/ pi-paper-desktop/
+COPY examples/extensions/digital-human/extensions/index.ts examples/extensions/digital-human/extensions/index.ts
 RUN npm ci --prefix pi-main --ignore-scripts \
     && npm ci --prefix pi-paper-desktop \
     && node pi-paper-desktop/scripts/restore-model-data.cjs \

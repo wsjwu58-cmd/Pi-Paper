@@ -3,7 +3,9 @@ const { execFileSync } = require('node:child_process')
 
 function classify(paths, full = false) {
   const automation = paths.some(file => file.startsWith('.github/') || file === 'AGENTS.md')
-  const runtime = full || automation || paths.some(file => /^(pi-main|pi-paper-web|pi-paper-desktop|marketplace|skills)\//u.test(file))
+  const runtime = full || automation || paths.some(file =>
+    /^(pi-main|pi-paper-web|pi-paper-desktop|marketplace|skills)\//u.test(file)
+    || file === 'examples/extensions/digital-human/extensions/index.ts')
   const docker = full || automation || paths.some(file => /^(docker\/|Dockerfile$|docker-compose\.yml$|\.dockerignore$)/u.test(file))
   return { runtime, docker }
 }
