@@ -172,6 +172,19 @@ async function main() {
   await click(model)
   await until(`${el(slider)}?.max === '3'`)
   await capture('effort')
+  const rail = await evaluate(`${el(slider)}.getBoundingClientRect().toJSON()`)
+  const x = fraction => rail.x + 12 + (rail.width - 24) * fraction
+  const y = rail.y + rail.height / 2
+  await pointer('mousePressed', x(0), y)
+  await pointer('mouseMoved', x(.76), y)
+  await until("document.querySelector('.vp-effort')?.dataset.dragging === 'true'")
+  assert.ok(Math.abs((await center('.vp-effort-thumb')).x - x(.76)) < 2)
+  await capture('effort-drag')
+  await pointer('mouseReleased', x(.76), y)
+  await until(`${el(slider)}.value === '2' && document.querySelector('.vp-effort').dataset.dragging === 'false'`)
+  await until(`Math.abs(${el('.vp-effort-thumb')}.getBoundingClientRect().x + 12 - ${x(2 / 3)}) < 1`)
+  await window.webContents.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 })
+  await until(`${el(slider)}.value === '0'`)
   await click(current)
   await until(`${el(list)}?.querySelectorAll('.vp-model-choice').length === ${order.length}`)
   const third = '.vp-model-choice:nth-child(3)'

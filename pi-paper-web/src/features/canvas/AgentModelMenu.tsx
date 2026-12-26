@@ -1,4 +1,5 @@
 import { ArrowLeft, Check, ChevronRight, Cpu, SlidersHorizontal, Zap } from 'lucide-react'
+import { useState, type CSSProperties, type PointerEvent } from 'react'
 import { ModelBrandIcon } from '@/components/ui/ModelBrandIcon'
 import type { AgentThinkingLevel, DesktopAgentModel } from '@/desktop/desktop-bridge'
 import { t as uiText } from '@/lib/i18n'
@@ -29,21 +30,35 @@ const effortLabel = (level?: AgentThinkingLevel) => {
 export function ThinkingControl({ model, level, onChange }: {
   model: DesktopAgentModel; level?: AgentThinkingLevel; onChange?: (level?: AgentThinkingLevel) => void
 }) {
+  const [drag, setDrag] = useState<number | null>(null)
   const levels = model.thinkingLevels ?? []
   if (!levels.length || !onChange) {
     return <p className="vp-effort-fixed">{uiText('此模型使用默认思考设置')}</p>
   }
   const index = level ? levels.indexOf(level) + 1 : 0
   const label = effortLabel(levels[index - 1])
+  const progress = drag ?? index / levels.length
+  function followPointer(event: PointerEvent<HTMLInputElement>) {
+    if (!event.isPrimary || !(event.buttons & 1)) return
+    // The native slider reserves half of the 24px thumb at each end.
+    const bounds = event.currentTarget.getBoundingClientRect()
+    setDrag(Math.min(1, Math.max(0, (event.clientX - bounds.left - 12) / (bounds.width - 24))))
+  }
   return (
-    <label className="vp-effort">
-      <span className="vp-effort-label">{uiText('思考强度')}<span>{label}</span></span>
+    <label className="vp-effort" data-dragging={drag !== null} data-default={progress === 0}
+      style={{ '--effort': progress } as CSSProperties}>
+      <span className="vp-effort-label">{uiText('思考强度')}<span key={label}>{label}</span></span>
       <span className="vp-effort-track">
         <span className="vp-effort-stops" aria-hidden>
-          {['default', ...levels].map(item => <i key={item} />)}
+          <span className="vp-effort-fill" />
+          {['default', ...levels].map((item, i) => <i key={item} data-lit={i / levels.length < progress} />)}
         </span>
+        <span className="vp-effort-thumb" aria-hidden />
         <input type="range" min={0} max={levels.length} step={1} value={index}
           aria-label={uiText('思考强度')} aria-valuetext={label}
+          onPointerDown={followPointer} onPointerMove={followPointer}
+          onPointerCancel={() => setDrag(null)} onPointerUp={() => setDrag(null)}
+          onLostPointerCapture={() => setDrag(null)} onBlur={() => setDrag(null)}
           onChange={event => onChange(levels[event.currentTarget.valueAsNumber - 1])} />
       </span>
     </label>
