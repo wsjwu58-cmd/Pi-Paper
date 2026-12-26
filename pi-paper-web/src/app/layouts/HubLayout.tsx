@@ -37,17 +37,17 @@ export function HubLayout() {
 
   if (desktop && (location.pathname.startsWith('/settings/') || location.pathname === '/marketplace')) {
     return (
-      <div className="min-h-screen bg-[#f6f8fb] text-[#172238]">
-        <header className="sticky top-0 z-40 flex h-16 items-center justify-between border-b border-[#e4e9f1] bg-[#f9fbfd] px-5 lg:px-8">
+      <div className="vp-workspace min-h-screen bg-vp-page text-vp-heading">
+        <header className="sticky top-0 z-40 flex h-16 items-center justify-between border-b border-vp-divider bg-vp-panel px-5 lg:px-8">
           <NavLink to="/workspace" className="flex items-center gap-3 text-lg font-bold tracking-tight"><LayoutGrid size={23} />Pi-Paper</NavLink>
           <div className="flex items-center gap-2">
             <ThemeToggle />
             <LanguagePicker />
-            <NavLink to="/workspace" className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-[#647086] hover:bg-[#edf1f7]"><ArrowLeft size={16} />{uiText("返回画布管理")}</NavLink>
+            <NavLink to="/workspace" className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-vp-caption hover:bg-vp-tint"><ArrowLeft size={16} />{uiText("返回画布管理")}</NavLink>
           </div>
         </header>
         <div className="flex min-h-[calc(100vh-4rem)]">
-          <aside className="hidden w-[220px] shrink-0 border-r border-[#e4e9f1] px-4 py-7 lg:flex lg:flex-col xl:w-[232px]">
+          <aside className="hidden w-[220px] shrink-0 border-r border-vp-divider px-4 py-7 lg:flex lg:flex-col xl:w-[232px]">
             <p className="mb-6 px-3 text-lg font-bold">{uiText("创作工作区")}</p>
             <nav aria-label={uiText("工作区导航")} className="space-y-2">
               {[
@@ -55,9 +55,9 @@ export function HubLayout() {
                 { to: '/history', label: uiText("历史记录"), icon: Clock },
                 { to: '/marketplace', label: uiText("插件市场"), icon: Puzzle },
                 { to: '/settings/providers', label: uiText("API 配置"), icon: Settings2 },
-              ].map((item) => <NavLink key={item.to} to={item.to} className={({ isActive }) => `flex items-center gap-3 rounded-xl px-3 py-3 text-[15px] transition ${isActive ? 'bg-[#e9eef7] font-semibold text-[#173f85]' : 'text-[#526079] hover:bg-[#edf1f7]'}`}><item.icon size={20} />{item.label}</NavLink>)}
+              ].map((item) => <NavLink key={item.to} to={item.to} className={({ isActive }) => `flex items-center gap-3 rounded-xl px-3 py-3 text-[15px] transition ${isActive ? 'bg-vp-tint font-semibold text-vp-accent' : 'text-vp-body hover:bg-vp-tint'}`}><item.icon size={20} />{item.label}</NavLink>)}
             </nav>
-            <p className="mt-auto px-3 pt-10 text-xs leading-5 text-[#8490a3]">{uiText("本地项目 · 官方模型连接")}</p>
+            <p className="mt-auto px-3 pt-10 text-xs leading-5 text-vp-subtle">{uiText("本地项目 · 官方模型连接")}</p>
           </aside>
           <main className="min-w-0 flex-1 px-4 py-6 md:px-7 xl:px-8 xl:py-7"><Outlet /></main>
         </div>

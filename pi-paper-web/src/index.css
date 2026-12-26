@@ -13,6 +13,17 @@
   --color-vp-success: #15803d;
   --color-vp-success-bg: #dcfce7;
   --color-vp-link: #2563eb;
+  --color-vp-page: #f6f8fb;
+  --color-vp-panel: #f8fbff;
+  --color-vp-inset: #f1f4f8;
+  --color-vp-heading: #23324a;
+  --color-vp-body: #526079;
+  --color-vp-caption: #67758b;
+  --color-vp-subtle: #77849a;
+  --color-vp-divider: #dfe6ef;
+  --color-vp-accent: #315a96;
+  --color-vp-tint: #edf2fa;
+  --color-vp-selected: #243e68;
   --color-vp-heatmap: #4ade80;
   --color-vp-canvas: #f5f5f7;
   --font-sans: 'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
@@ -90,10 +101,6 @@ input,
 textarea,
 select {
   font: inherit;
-}
-
-button {
-  border: 0;
 }
 
 button:not(:disabled) {

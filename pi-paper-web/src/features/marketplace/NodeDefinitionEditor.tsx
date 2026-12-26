@@ -41,29 +41,29 @@ export function NodeDefinitionEditor({ projectId, onSaved, onClose }: {
         : caught instanceof Error ? caught.message : uiText('保存失败，请重试。'))
     } finally { setBusy(false) }
   }
-  const input = 'w-full rounded-lg border border-[#d8e0eb] bg-white px-3 py-2 text-sm text-[#24334a]'
-  return <section className="mb-6 rounded-2xl border border-[#d8e2f0] bg-white p-5" aria-label={uiText('创建节点定义')}>
-    <h2 className="font-bold text-[#24334a]">{uiText('创建节点定义')}</h2>
-    <p className="mt-1 text-sm text-[#69768a]">{uiText('选择基础节点，字段使用 {{字段标识}} 插入提示词。保存后可选择安装，不会开始生成。')}</p>
+  const input = 'w-full rounded-lg border border-vp-divider bg-white px-3 py-2 text-sm text-vp-heading'
+  return <section className="mb-6 rounded-2xl border border-vp-divider bg-white p-5" aria-label={uiText('创建节点定义')}>
+    <h2 className="font-bold text-vp-heading">{uiText('创建节点定义')}</h2>
+    <p className="mt-1 text-sm text-vp-caption">{uiText('选择基础节点，字段使用 {{字段标识}} 插入提示词。保存后可选择安装，不会开始生成。')}</p>
     <div className="mt-4 grid gap-3 sm:grid-cols-2">
-      <label className="text-xs font-semibold text-[#647086]">{uiText('节点名称')}<input className={`${input} mt-1`} value={name} maxLength={64} onChange={(event) => setName(event.target.value)} /></label>
-      <label className="text-xs font-semibold text-[#647086]">{uiText('基础节点')}<select className={`${input} mt-1`} value={baseType} onChange={(event) => setBaseType(event.target.value as MarketplaceNodeDefinition['baseType'])}>
+      <label className="text-xs font-semibold text-vp-caption">{uiText('节点名称')}<input className={`${input} mt-1`} value={name} maxLength={64} onChange={(event) => setName(event.target.value)} /></label>
+      <label className="text-xs font-semibold text-vp-caption">{uiText('基础节点')}<select className={`${input} mt-1`} value={baseType} onChange={(event) => setBaseType(event.target.value as MarketplaceNodeDefinition['baseType'])}>
         <option value="image">{uiText('图片')}</option><option value="text">{uiText('文本')}</option><option value="video">{uiText('视频')}</option><option value="audio">{uiText('音频')}</option>
       </select></label>
-      <label className="text-xs font-semibold text-[#647086] sm:col-span-2">{uiText('说明')}<input className={`${input} mt-1`} value={description} maxLength={1024} onChange={(event) => setDescription(event.target.value)} /></label>
-      <label className="text-xs font-semibold text-[#647086] sm:col-span-2">{uiText('提示词模板')}<textarea className={`${input} mt-1 min-h-20`} value={template} maxLength={4000} onChange={(event) => setTemplate(event.target.value)} /></label>
+      <label className="text-xs font-semibold text-vp-caption sm:col-span-2">{uiText('说明')}<input className={`${input} mt-1`} value={description} maxLength={1024} onChange={(event) => setDescription(event.target.value)} /></label>
+      <label className="text-xs font-semibold text-vp-caption sm:col-span-2">{uiText('提示词模板')}<textarea className={`${input} mt-1 min-h-20`} value={template} maxLength={4000} onChange={(event) => setTemplate(event.target.value)} /></label>
     </div>
-    <div className="mt-4 space-y-3">{fields.map((field, index) => <div key={index} className="grid gap-2 rounded-xl bg-[#f7f9fc] p-3 sm:grid-cols-3">
-      <label className="text-xs text-[#647086]">{uiText('字段标识')}<input aria-label={uiText('字段标识')} className={`${input} mt-1`} value={field.id} onChange={(event) => updateField(index, { id: event.target.value })} /></label>
-      <label className="text-xs text-[#647086]">{uiText('显示名称')}<input aria-label={uiText('显示名称')} className={`${input} mt-1`} value={field.label} onChange={(event) => updateField(index, { label: event.target.value })} /></label>
-      <label className="text-xs text-[#647086]">{uiText('控件')}<select aria-label={uiText('控件')} className={`${input} mt-1`} value={field.kind} onChange={(event) => updateField(index, { kind: event.target.value as DraftField['kind'] })}><option value="text">{uiText('文本')}</option><option value="number">{uiText('数字')}</option><option value="enum">{uiText('枚举')}</option></select></label>
-      <label className="text-xs text-[#647086]">{uiText('默认值')}<input aria-label={uiText('默认值')} className={`${input} mt-1`} type={field.kind === 'number' ? 'number' : 'text'} value={field.defaultValue} onChange={(event) => updateField(index, { defaultValue: event.target.value })} /></label>
-      {field.kind === 'number' && <><label className="text-xs text-[#647086]">{uiText('最小值')}<input className={`${input} mt-1`} type="number" value={field.min} onChange={(event) => updateField(index, { min: event.target.value })} /></label><label className="text-xs text-[#647086]">{uiText('最大值')}<input className={`${input} mt-1`} type="number" value={field.max} onChange={(event) => updateField(index, { max: event.target.value })} /></label></>}
-      {field.kind === 'enum' && <label className="text-xs text-[#647086] sm:col-span-2">{uiText('选项，每行一项')}<textarea className={`${input} mt-1`} value={field.options} onChange={(event) => updateField(index, { options: event.target.value })} /></label>}
-      <button type="button" className="text-left text-xs font-semibold text-[#9a4c4c]" disabled={fields.length <= 1} onClick={() => setFields((current) => current.filter((_, i) => i !== index))}>{uiText('删除字段')}</button>
+    <div className="mt-4 space-y-3">{fields.map((field, index) => <div key={index} className="grid gap-2 rounded-xl bg-vp-panel p-3 sm:grid-cols-3">
+      <label className="text-xs text-vp-caption">{uiText('字段标识')}<input aria-label={uiText('字段标识')} className={`${input} mt-1`} value={field.id} onChange={(event) => updateField(index, { id: event.target.value })} /></label>
+      <label className="text-xs text-vp-caption">{uiText('显示名称')}<input aria-label={uiText('显示名称')} className={`${input} mt-1`} value={field.label} onChange={(event) => updateField(index, { label: event.target.value })} /></label>
+      <label className="text-xs text-vp-caption">{uiText('控件')}<select aria-label={uiText('控件')} className={`${input} mt-1`} value={field.kind} onChange={(event) => updateField(index, { kind: event.target.value as DraftField['kind'] })}><option value="text">{uiText('文本')}</option><option value="number">{uiText('数字')}</option><option value="enum">{uiText('枚举')}</option></select></label>
+      <label className="text-xs text-vp-caption">{uiText('默认值')}<input aria-label={uiText('默认值')} className={`${input} mt-1`} type={field.kind === 'number' ? 'number' : 'text'} value={field.defaultValue} onChange={(event) => updateField(index, { defaultValue: event.target.value })} /></label>
+      {field.kind === 'number' && <><label className="text-xs text-vp-caption">{uiText('最小值')}<input className={`${input} mt-1`} type="number" value={field.min} onChange={(event) => updateField(index, { min: event.target.value })} /></label><label className="text-xs text-vp-caption">{uiText('最大值')}<input className={`${input} mt-1`} type="number" value={field.max} onChange={(event) => updateField(index, { max: event.target.value })} /></label></>}
+      {field.kind === 'enum' && <label className="text-xs text-vp-caption sm:col-span-2">{uiText('选项，每行一项')}<textarea className={`${input} mt-1`} value={field.options} onChange={(event) => updateField(index, { options: event.target.value })} /></label>}
+      <button type="button" className="text-left text-xs font-semibold text-red-700" disabled={fields.length <= 1} onClick={() => setFields((current) => current.filter((_, i) => i !== index))}>{uiText('删除字段')}</button>
     </div>)}</div>
-    <button type="button" disabled={fields.length >= 20} className="mt-3 text-sm font-semibold text-[#315a96] disabled:opacity-50" onClick={() => setFields((current) => [...current, { ...initialField, id: '', label: '' }])}>{uiText('添加字段')}</button>
-    <div className="mt-4 rounded-xl bg-[#f4f7fb] p-3 text-sm text-[#536278]"><strong>{uiText('默认提示词预览')}</strong><p className="mt-1 whitespace-pre-wrap break-words">{preview}</p></div>
+    <button type="button" disabled={fields.length >= 20} className="mt-3 text-sm font-semibold text-vp-accent disabled:opacity-50" onClick={() => setFields((current) => [...current, { ...initialField, id: '', label: '' }])}>{uiText('添加字段')}</button>
+    <div className="mt-4 rounded-xl bg-vp-inset p-3 text-sm text-vp-body"><strong>{uiText('默认提示词预览')}</strong><p className="mt-1 whitespace-pre-wrap break-words">{preview}</p></div>
     {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
     <div className="mt-4 flex gap-2"><Button disabled={busy} onClick={() => void save()}>{uiText('保存到本项目')}</Button><Button variant="ghost" disabled={busy} onClick={onClose}>{uiText('取消')}</Button></div>
   </section>

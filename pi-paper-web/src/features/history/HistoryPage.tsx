@@ -419,8 +419,8 @@ function DesktopHistoryPage({ adapter }: { adapter: HistoryDesktopAdapter }) {
         </div>
       </div>
 
-      <div className="mb-4 grid grid-cols-2 gap-2 rounded-2xl border border-black/6 bg-white p-3 md:grid-cols-6">
-        <div className="relative col-span-2">
+      <div className="mb-4 grid grid-cols-2 gap-2 rounded-2xl border border-vp-divider bg-vp-paper p-3 lg:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))_minmax(18rem,1.5fr)]">
+        <div className="relative col-span-2 lg:col-span-1">
           <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#999]" />
           <Input className="h-9 pl-8" placeholder={uiText("搜索提示词")} value={keyword} onChange={(e) => { setKeyword(e.target.value); setPage(1) }} />
         </div>
@@ -436,7 +436,7 @@ function DesktopHistoryPage({ adapter }: { adapter: HistoryDesktopAdapter }) {
           <option value="">{uiText("全部状态")}</option>
           {Object.entries(desktopStatusMeta).map(([key, value]) => <option key={key} value={key}>{uiText(value.text)}</option>)}
         </Select>
-        <div className="flex gap-1">
+        <div className="flex gap-2">
           <input type="date" value={from} onChange={(e) => { setFrom(e.target.value); setPage(1) }} className="h-9 min-w-0 flex-1 rounded-lg border border-black/12 px-2 text-[12px]" />
           <input type="date" value={to} onChange={(e) => { setTo(e.target.value); setPage(1) }} className="h-9 min-w-0 flex-1 rounded-lg border border-black/12 px-2 text-[12px]" />
         </div>
@@ -458,7 +458,7 @@ function DesktopHistoryPage({ adapter }: { adapter: HistoryDesktopAdapter }) {
         <div className="overflow-hidden rounded-2xl border border-black/6 bg-white">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[850px] text-left text-[13px]">
-              <thead className="border-b border-black/6 bg-slate-50 text-[12px] text-[#777]">
+              <thead className="border-b border-vp-divider bg-slate-50 text-[12px] text-vp-body">
                 <tr>
                   <th className="px-3 py-2.5">{uiText("时间")}</th>
                   <th className="px-3 py-2.5">{uiText("结果")}</th>
@@ -514,7 +514,7 @@ function DesktopHistoryPage({ adapter }: { adapter: HistoryDesktopAdapter }) {
                       </td>
                       <td className="px-3 py-2.5">
                         <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${statusView.cls}`}>{uiText(statusView.text)}</span>
-                        {task.status === 'failed' && (task.errorMessage || task.errorCode) && <p title={task.errorMessage || task.errorCode || undefined} className="mt-0.5 max-w-48 truncate text-[10px] text-red-500">{task.errorMessage || task.errorCode}</p>}
+                        {task.status === 'failed' && (task.errorMessage || task.errorCode) && <p title={task.errorMessage || task.errorCode || undefined} className="mt-1 max-w-48 truncate text-[11px] text-red-500">{task.errorMessage || task.errorCode}</p>}
                       </td>
                     </tr>
                   )

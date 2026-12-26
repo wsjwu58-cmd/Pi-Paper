@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
-const { app, BrowserWindow, dialog, protocol } = require('electron')
+const { app, BrowserWindow, dialog, ipcMain, protocol } = require('electron')
 const staged = process.argv.includes('--staged')
 const resources = process.argv.find(arg => arg.startsWith('--resources='))?.slice('--resources='.length)
 const appRoot = resources ? path.resolve(resources) : path.join(__dirname, staged ? '../dist/app' : '..')
@@ -75,7 +75,62 @@ async function captureIfRequested(option = '--screenshot=') {
   const image = await window.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })
   const destination = path.resolve(output.slice(option.length))
   fs.mkdirSync(path.dirname(destination), { recursive: true })
-  fs.writeFileSync(destination, image.toPNG())
+  const snapshot = process.argv.includes('--theme') ? image.resize({ width: 1050 }) : image
+  fs.writeFileSync(destination, snapshot.toPNG())
+}
+// Deterministic, offline fixtures for the two hub pages. Never refresh GitHub or start a task.
+async function checkAppearance() {
+  const tasks = ['failed', 'succeeded', 'queued', 'running', 'cancelled'].map((status, index) => ({
+    taskId: String(index), createdAt: Date.now() - index * 60000, modality: 'text', providerType: 'local',
+    status, errorMessage: status === 'failed' ? '连接超时，请稍后重试' : undefined,
+  }))
+  function fixture(channel, handler) {
+    ipcMain.removeHandler(channel)
+    ipcMain.handle(channel, handler)
+  }
+  fixture('desktop:task:search', () => ({ items: tasks, total: tasks.length }))
+  fixture('desktop:marketplace:online-cached', () => ({ repository: 'Pi-Paper', branch: 'local', commit: 'preview',
+    entries: ['场景构图灵感', '访谈双机位'].map((name, i) => ({
+      name, id: String(i), author: 'Pi-Paper', version: '1.0.0', compatible: true, unsupportedComponents: [],
+      target: { minVersion: '0.1.0', maxVersion: '0.1.99999' }, size: 1024, sha256: 'a'.repeat(64),
+      description: i ? '在导演台安排双机位，预览走位和运镜。' : '两个可编辑的图片构图提示词预设。',
+    })),
+  }))
+  await evaluate("document.querySelector('.vp-theme-toggle').click()")
+  await until("document.documentElement.dataset.theme === 'dark'")
+  await evaluate("document.querySelector('a[href=\"/history\"]').click()")
+  await until("document.querySelectorAll('tbody tr').length === 5")
+  for (const selector of ['thead', 'tbody tr span.rounded-full', 'tbody tr .text-red-500']) {
+    await verifyColors(selector)
+  }
+  await captureIfRequested('--history=')
+  await evaluate("document.querySelector('a[href=\"/marketplace\"]').click()")
+  await until("document.querySelectorAll('section article').length === 2")
+  for (const selector of ['section:has(article)', 'section article', 'section article h3', 'section article p']) {
+    await verifyColors(selector)
+  }
+  await captureIfRequested('--market=')
+  await evaluate("document.querySelector('.vp-theme-toggle').click()")
+  await until("document.documentElement.dataset.theme === 'light'")
+  await verifyColors('section:has(article)', false)
+  console.log('PASS: history and marketplace panels, headings, badges and captions')
+  app.quit()
+}
+async function verifyColors(selector, dark = true) {
+  const [bg, fg] = await evaluate(`(() => {
+    const el = document.querySelector(${JSON.stringify(selector)})
+    const color = getComputedStyle(el).color
+    let parent = el
+    while (getComputedStyle(parent).backgroundColor === 'rgba(0, 0, 0, 0)') parent = parent.parentElement
+    return [getComputedStyle(parent).backgroundColor, color]
+  })()`)
+  const luminance = rgb => rgb.match(/\d+/g).slice(0, 3).reduce((sum, value, i) => {
+    const c = Number(value) / 255
+    return sum + [0.2126, 0.7152, 0.0722][i] * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+  }, 0)
+  const a = luminance(bg), b = luminance(fg)
+  assert.equal(a < 0.2, dark, selector + ' ' + bg)
+  assert.ok((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5, selector + ' ' + fg + ' on ' + bg)
 }
 async function main() {
   const store = createLocalProjectStore()
@@ -91,6 +146,7 @@ async function main() {
   fs.writeFileSync(path.join(profile, 'ui-settings.json'), JSON.stringify({ schemaVersion: 1, language: 'zh' }))
   require(path.join(appRoot, 'src/main.cjs'))
   await until(`document.querySelector('a[href="/marketplace"]') !== null`)
+  if (process.argv.includes('--theme')) return checkAppearance()
   await evaluate(`document.querySelector('a[href="/marketplace"]').click()`)
   await clickButton('导入独立 Skill')
   await until("document.querySelector('h1')?.innerText === 'smoke-storyboard'")

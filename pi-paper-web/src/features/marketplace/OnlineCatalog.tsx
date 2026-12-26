@@ -87,24 +87,24 @@ export function OnlineCatalog({ language, disabled, onImported }: {
     setNotice({ tone: 'success', text: catalogText(language, 'imported') })
   })
   const busy = disabled || Boolean(operation)
-  return <section className="mb-6 rounded-2xl border border-[#dce6f3] bg-[#f8fbff] p-5 sm:p-6" aria-label={catalogText(language, 'title')}>
+  return <section className="mb-6 rounded-2xl border border-vp-divider bg-vp-panel p-5 sm:p-6" aria-label={catalogText(language, 'title')}>
     <div className="flex flex-wrap items-start justify-between gap-4">
-      <div className="max-w-2xl"><h2 className="flex items-center gap-2 text-lg font-bold text-[#233b61]"><CloudDownload size={20} />{catalogText(language, 'title')}</h2><p className="mt-2 text-sm leading-6 text-[#64758c]">{catalogText(language, 'intro')}</p></div>
+      <div className="max-w-2xl"><h2 className="flex items-center gap-2 text-lg font-bold text-vp-heading"><CloudDownload size={20} />{catalogText(language, 'title')}</h2><p className="mt-2 text-sm leading-6 text-vp-caption">{catalogText(language, 'intro')}</p></div>
       <div className="flex flex-wrap gap-2">
         <Button variant="ghost" disabled={busy} leftIcon={<FileInput size={15} />} onClick={onLocalSkill}>{catalogText(language, 'localSkill')}</Button>
         <Button variant="ghost" disabled={busy} leftIcon={<RefreshCw size={15} />} onClick={onRefresh}>{catalogText(language, operation === 'refresh' ? 'refreshing' : 'refresh')}</Button>
       </div>
     </div>
-    <p className="mt-3 text-xs leading-5 text-[#73839a]">{catalogText(language, 'skillInfo')}</p>
+    <p className="mt-3 text-xs leading-5 text-vp-caption">{catalogText(language, 'skillInfo')}</p>
     {notice && <p role={notice.tone === 'error' ? 'alert' : 'status'} className={`mt-3 rounded-lg px-3 py-2 text-sm ${notice.tone === 'error' ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-800'}`}>{notice.text}</p>}
     {catalog ? <>
-      <p className="mt-4 break-all text-xs text-[#8190a5]">{catalogText(language, 'index')}: {catalog.repository} / {catalog.branch} · {catalog.commit}</p>
-      <div className="mt-3 grid gap-3 md:grid-cols-2">{catalog.entries.map((entry) => <article key={entry.id} className="rounded-xl border border-[#e2eaf4] bg-white p-4">
-        <div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0 flex-1"><h3 className="font-semibold text-[#263c5b]">{entry.name}</h3><p className="mt-1 text-xs text-[#8794a6]">{entry.author} · v{entry.version} · {entry.unsupportedKind ? entry.kind : catalogText(language, entry.kind === 'pi-skill' ? 'skill' : 'package')}</p></div><Button variant="ghost" disabled={busy || !entry.compatible} onClick={() => onDownload(entry.id)}>{catalogText(language, operation === entry.id ? 'downloading' : 'download')}</Button></div>
-        <p className="mt-3 text-sm leading-6 text-[#6e7d90]">{entry.description}</p>
-        <p className={`mt-3 text-xs ${entry.compatible ? 'text-[#8996a7]' : 'font-semibold text-amber-700'}`}>{entry.unsupportedKind ? catalogText(language, 'unsupportedFormat') : entry.unsupportedComponents.length ? `${catalogText(language, 'unsupportedComponents')}: ${entry.unsupportedComponents.join(', ')}` : entry.compatible ? `${catalogText(language, 'range')}: ${entry.target.minVersion} – ${entry.target.maxVersion}` : catalogText(language, 'incompatible')} · {entry.size.toLocaleString()} B</p>
-        <p className="mt-1 break-all text-xs text-[#8996a7]">SHA-256: {entry.sha256}</p>
+      <p className="mt-4 break-all text-xs text-vp-subtle">{catalogText(language, 'index')}: {catalog.repository} / {catalog.branch} · {catalog.commit}</p>
+      <div className="mt-3 grid gap-3 md:grid-cols-2">{catalog.entries.map((entry) => <article key={entry.id} className="rounded-xl border border-vp-divider bg-white p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0 flex-1"><h3 className="font-semibold text-vp-heading">{entry.name}</h3><p className="mt-1 text-xs text-vp-subtle">{entry.author} · v{entry.version} · {entry.unsupportedKind ? entry.kind : catalogText(language, entry.kind === 'pi-skill' ? 'skill' : 'package')}</p></div><Button variant="ghost" disabled={busy || !entry.compatible} onClick={() => onDownload(entry.id)}>{catalogText(language, operation === entry.id ? 'downloading' : 'download')}</Button></div>
+        <p className="mt-3 text-sm leading-6 text-vp-caption">{entry.description}</p>
+        <p className={`mt-3 text-xs ${entry.compatible ? 'text-vp-subtle' : 'font-semibold text-amber-700'}`}>{entry.unsupportedKind ? catalogText(language, 'unsupportedFormat') : entry.unsupportedComponents.length ? `${catalogText(language, 'unsupportedComponents')}: ${entry.unsupportedComponents.join(', ')}` : entry.compatible ? `${catalogText(language, 'range')}: ${entry.target.minVersion} – ${entry.target.maxVersion}` : catalogText(language, 'incompatible')} · {entry.size.toLocaleString()} B</p>
+        <p className="mt-1 break-all text-xs text-vp-subtle">SHA-256: {entry.sha256}</p>
       </article>)}</div>
-    </> : <p className="mt-4 text-sm text-[#8996a7]">{catalogText(language, 'empty')}</p>}
+    </> : <p className="mt-4 text-sm text-vp-subtle">{catalogText(language, 'empty')}</p>}
   </section>
 }

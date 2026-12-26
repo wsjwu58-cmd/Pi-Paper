@@ -16,9 +16,9 @@ export function PresetPreferences({ component, projectId, packageId, version, on
   const [scope, setScope] = useState<Scope>('personal')
   const preferences = component.preferences
   if (!preferences) return null
-  return <details className="mt-2 rounded-xl border border-[#dce5f0] bg-white px-4 py-2 sm:ml-7">
+  return <details className="mt-2 rounded-xl border border-vp-divider bg-white px-4 py-2 sm:ml-7">
     <summary className="cursor-pointer py-1 text-sm font-semibold">{t('配置预设')}</summary>
-    <p className="my-2 text-xs leading-5 text-[#667489]">{t('个人默认值可跨项目使用，项目设置优先。修改只影响下次应用此版本。')}</p>
+    <p className="my-2 text-xs leading-5 text-vp-caption">{t('个人默认值可跨项目使用，项目设置优先。修改只影响下次应用此版本。')}</p>
     <label className="text-sm">{t('设置范围')} <select className="rounded border px-2 py-1" value={scope} onChange={e => setScope(e.target.value as Scope)}>
       <option value="personal">{t('个人默认值')}</option>
       {component.installed && projectId && <option value="project">{t('当前项目')}</option>}
@@ -71,7 +71,7 @@ function PreferenceFields({ scope, component, preferences, save }: {
       </label>
     })}
     <div className="flex items-center gap-3 pt-1 text-xs">
-      <button disabled={busy} className="rounded bg-[#243e68] px-3 py-2 text-white">{t('保存设置')}</button>
+      <button disabled={busy} className="rounded bg-vp-selected px-3 py-2 text-white">{t('保存设置')}</button>
       <button type="button" disabled={busy} onClick={() => setOverrides({})}>{t('清除覆盖值')}</button>
       <span role="status">{message}</span>
     </div>

@@ -6,7 +6,7 @@ import { toastError } from './Toast'
 export function LanguagePicker() {
   useUiLanguage()
   return (
-    <label className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full px-2 text-xs text-[#647086] hover:bg-black/5" title={t('界面语言')}>
+    <label className="vp-language-picker inline-flex h-9 shrink-0 items-center gap-1 rounded-full px-2 text-xs text-[#647086] hover:bg-black/5" title={t('界面语言')}>
       <Languages size={16} aria-hidden="true" />
       <select aria-label={t('界面语言')} value={getUiLanguage().preference}
         className="max-w-24 cursor-pointer bg-transparent text-inherit outline-none"

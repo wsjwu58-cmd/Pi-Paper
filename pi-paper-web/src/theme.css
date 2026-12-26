@@ -35,6 +35,20 @@ html[data-theme='dark'] {
   --color-vp-ink-3: #a8b3c4;
   --color-vp-line: #ffffff20;
   --color-vp-line-strong: #ffffff38;
+  --color-vp-page: #16191f;
+  --color-vp-panel: #1c222c;
+  --color-vp-inset: #2e3541;
+  --color-vp-heading: #eff3fa;
+  --color-vp-body: #c5cedc;
+  --color-vp-caption: #b7c2d2;
+  --color-vp-subtle: #9baac1;
+  --color-vp-divider: #38414f;
+  --color-vp-accent: #9cc6ff;
+  --color-vp-tint: #283a54;
+  --color-vp-selected: #34537f;
+  --color-vp-link: #93c5fd;
+  --color-vp-success: #7de0bd;
+  --color-vp-success-bg: #193c35;
   --color-vp-canvas: #16191f;
   --canvas-background: #16191f;
   --canvas-grid: #444a58;
@@ -64,6 +78,45 @@ html[data-theme='dark'] {
 }
 
 html[data-theme='dark'] .vp-hub-shell { background: var(--bg-primary); }
+/* Keep status pairs, previews and hover states legible in hub pages and dialogs. */
+html[data-theme='dark'] :is(.vp-workspace, .vp-hub-shell, [role='dialog']) {
+  --color-slate-50: #292f3b;
+  --color-slate-100: #323a46;
+  --color-slate-200: #39414d;
+  --color-blue-100: #233c5c;
+  --color-blue-600: #9bc5ff;
+  --color-blue-700: #a5cdff;
+  --color-red-50: #381f29;
+  --color-red-100: #502b34;
+  --color-red-200: #813e50;
+  --color-red-400: #ff96a1;
+  --color-red-500: #ff9da5;
+  --color-red-600: #ffabb0;
+  --color-red-700: #ffb1b6;
+  --color-red-800: #ffc1c6;
+  --color-emerald-50: #192f2e;
+  --color-emerald-100: #193c35;
+  --color-emerald-200: #29594e;
+  --color-emerald-700: #7de0bd;
+  --color-emerald-800: #91e5c8;
+  --color-amber-50: #342b1b;
+  --color-amber-100: #453421;
+  --color-amber-700: #ffd18b;
+  --color-amber-800: #ffd797;
+  --color-amber-900: #ffe0b5;
+  --color-orange-100: #492f22;
+  --color-orange-700: #ffb481;
+}
+html[data-theme='dark'] :is(.vp-workspace, .vp-hub-shell) :is([class*='border-black/'], [class~='border']) {
+  border-color: var(--color-vp-divider);
+}
+html[data-theme='dark'] :is(.vp-workspace, .vp-hub-shell) :is(input, textarea, select, button):focus-visible {
+  outline: 2px solid var(--color-vp-accent);
+  outline-offset: 2px;
+}
+html[data-theme='dark'] .vp-language-picker select,
+html[data-theme='dark'] .vp-market-search input { --vp-input-surface: transparent; }
+html[data-theme='dark'] .vp-language-picker select option { background: var(--vp-surface-solid); }
 html[data-theme='dark'] .vp-dot-grid {
   background-color: var(--canvas-background);
   background-image: radial-gradient(var(--canvas-grid) 1px, transparent 1px);

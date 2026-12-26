@@ -103,15 +103,15 @@ export function McpClientConnectPanel({ clientName }: { clientName: string }) {
   }
 
   return (
-    <div className="mt-3 space-y-3 rounded-xl border border-[#dce5f0] bg-[#f8fafc] p-4 text-sm text-[#35435a]" data-testid="marketplace-mcp-connect">
+    <div className="mt-3 space-y-3 rounded-xl border border-vp-divider bg-vp-panel p-4 text-sm text-vp-body" data-testid="marketplace-mcp-connect">
       <p className="font-semibold">{uiText('开启外部 Agent 连接')}</p>
       <p className="leading-6">{uiText('点击开启即启用本机 MCP，并为 {0} 授予当前画布的全部权限：读写画布、准备生成、读取任务、读取全部媒体，以及读取和配置全部已列出的模型提供方。不需要逐项选择。模型密钥只在本机配置页输入，不会写入连接配置。', { 0: knownClient ? clientLabels[clientName] : clientName })}</p>
-      <p className="text-xs leading-5 text-[#69768c]">{uiText('外部 Agent 读到的提示词、文本和媒体可能发给它自己的模型供应商。使用云端生成时，本次请求所需内容会发给所选提供方，供应商可能收费。生成仍由客户端表单确认一次。')}</p>
+      <p className="text-xs leading-5 text-vp-caption">{uiText('外部 Agent 读到的提示词、文本和媒体可能发给它自己的模型供应商。使用云端生成时，本次请求所需内容会发给所选提供方，供应商可能收费。生成仍由客户端表单确认一次。')}</p>
       {!knownClient && <p role="alert" className="rounded-lg bg-amber-50 px-3 py-2 text-amber-900">{uiText('此连接器的客户端不受支持。')}</p>}
       {knownClient && state && !activeCanvas && <p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-900">{uiText('请先打开本地项目和画布，再开启连接。')}</p>}
       {message && <p role={message.tone === 'error' ? 'alert' : 'status'} className={`rounded-lg px-3 py-2 ${message.tone === 'error' ? 'bg-red-50 text-red-800' : 'bg-emerald-50 text-emerald-800'}`}>{message.text}</p>}
       {connected && !message && <p role="status" className="rounded-lg bg-emerald-50 px-3 py-2 text-emerald-800">{uiText('已开启全部权限。客户端可按此授权连接当前画布。')}</p>}
-      {!connected && <button type="button" disabled={!knownClient || !activeCanvas || busy} onClick={() => void enable()} className="rounded-lg bg-[#213d68] px-4 py-2 font-semibold text-white disabled:opacity-50">{busy ? uiText('正在开启…') : uiText('开启')}</button>}
+      {!connected && <button type="button" disabled={!knownClient || !activeCanvas || busy} onClick={() => void enable()} className="rounded-lg bg-vp-selected px-4 py-2 font-semibold text-white disabled:opacity-50">{busy ? uiText('正在开启…') : uiText('开启')}</button>}
       {config && <ConnectionConfig value={config.value} onCopy={copyConfig} />}
     </div>
   )
@@ -126,9 +126,9 @@ function ConnectionConfig({ value, onCopy }: { value: string | null; onCopy: (va
     <div>
       <div className="mb-1 flex items-center justify-between">
         <p className="font-semibold">{uiText('客户端连接配置')}</p>
-        <button type="button" onClick={() => void onCopy(text)} className="rounded-md border border-[#d7deea] bg-white px-2.5 py-1 text-xs">{uiText('复制')}</button>
+        <button type="button" onClick={() => void onCopy(text)} className="rounded-md border border-vp-divider bg-white px-2.5 py-1 text-xs">{uiText('复制')}</button>
       </div>
-      <textarea readOnly value={text} rows={8} className="w-full resize-y rounded-lg border border-[#d5ddea] bg-white p-3 font-mono text-xs text-[#35435a]" />
+      <textarea readOnly value={text} rows={8} className="w-full resize-y rounded-lg border border-vp-divider bg-white p-3 font-mono text-xs text-vp-body" />
     </div>
   )
 }
