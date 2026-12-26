@@ -8,6 +8,7 @@ const { initializeWorkerProxy } = require('./worker-network.cjs')
 if (parentPort) initializeWorkerProxy()
 const { imageMimeFromBytes, MAX_REFERENCE_IMAGE_BYTES, MAX_REFERENCE_PAYLOAD_BYTES } = require('./reference-media.cjs')
 const { normalizeLocalTextModelConfig } = require('./local-model-catalog.cjs')
+const comfyui = require('./comfyui.cjs')
 const { AGNES_API_BASE_URL, AGNES_MODELS, AGNES_PROVIDER_ID } = require('./agnes-model-catalog.cjs')
 const { ARK_API_BASE_URL, ARK_MODELS, ARK_PROVIDER_ID } = require('./ark-model-catalog.cjs')
 const { composeVideos: runComposeVideos, ComposeFailure } = require('./compose-provider.cjs')
@@ -734,6 +735,12 @@ function buildAgnesImageRequest(job) {
 }
 
 async function runImageTask(job, dependencies = {}) {
+  if (job?.providerType === 'local' && job.providerId === comfyui.PROVIDER_ID) {
+    assertTaskOutputTarget(job)
+    const image = await comfyui.generate(job, dependencies.checkpoint, dependencies.signal)
+    if (!hasMediaSignature('png', image)) throw new WorkerFailure('COMFYUI_OUTPUT', 'ComfyUI 未返回有效的 PNG 图片。')
+    return { outputPath: await writeOutput(job.outputDirectory, job.taskId, 'result.png', image) }
+  }
   assertAgnesJob(job, 'image')
   assertTaskOutputTarget(job)
   const checkpoint = dependencies.checkpoint || (async () => {

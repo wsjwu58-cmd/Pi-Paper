@@ -1,0 +1,99 @@
+// Staged Electron, isolated settings and project. Only the local ComfyUI service is simulated.
+const assert = require('node:assert/strict')
+const { realpathSync, mkdtempSync, mkdirSync } = require('node:fs')
+const fs = require('node:fs/promises')
+const { serveComfyFixture } = require('../test/fixtures/comfyui-server.cjs')
+const os = require('node:os')
+const path = require('node:path')
+const { app, BrowserWindow, dialog, protocol } = require('electron')
+const staged = path.resolve(__dirname, '../dist/app')
+const output = process.argv.find(arg => arg.startsWith('--evidence='))?.slice('--evidence='.length)
+const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'vp-comfy-')))
+const profile = path.join(root, 'profile')
+mkdirSync(profile)
+app.commandLine.appendSwitch('user-data-dir', profile)
+app.setPath('userData', profile)
+Object.defineProperty(app, 'isPackaged', { value: true })
+protocol.registerSchemesAsPrivileged([{ scheme: 'vibe', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }])
+protocol.registerSchemesAsPrivileged = () => {}
+BrowserWindow.prototype.show = function () {}
+dialog.showErrorBox = (title, message) => { console.error(title, message); app.exit(1) }
+let window
+app.on('browser-window-created', (_event, host) => { window = host; host.webContents.setBackgroundThrottling(false) })
+const evaluate = code => window.webContents.executeJavaScript(code)
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+const el = selector => `document.querySelector(${JSON.stringify(selector)})`
+async function until(expression) {
+  const deadline = Date.now() + 15000
+  while (Date.now() < deadline) {
+    if (window && !window.webContents.isLoading() && await evaluate(expression).catch(() => false)) return
+    await sleep(80)
+  }
+  throw new Error('Missing ' + expression + '\n' + await evaluate('document.body.innerText.slice(-600)'))
+}
+async function click(selector) {
+  await until(`Boolean(${el(selector)}) && !${el(selector)}.disabled && !${el(selector)}.closest('[inert]')`)
+  await evaluate(el(selector) + '.click()')
+}
+async function main() {
+  if (output) await fs.mkdir(output, { recursive: true })
+  const store = require(path.join(staged, 'src/project-store.cjs')).createLocalProjectStore()
+  const { project, directory } = await store.createProject(root, '创作画布')
+  const params = { title: '第一镜', prompt: '山间云雾', model: 'local-comfyui-image', ratio: '1:1', aspect: '1:1' }
+  const node = { id: 'first', type: 'image', x: 0, y: 0, status: 'idle', params }
+  await store.saveCanvas({ projectId: project.projectId, canvasId: project.canvasId, expectedVersion: 0, edges: [],
+    nodes: [{ id: node.id, type: node.type, width: 360, height: 360, position: { x: 0, y: 0 }, data: { node, params } }] })
+  await store.close()
+  await fs.writeFile(path.join(profile, 'recent-project.json'), JSON.stringify({ schemaVersion: 1, projectDirectory: directory }))
+  await fs.writeFile(path.join(profile, 'ui-settings.json'), JSON.stringify({ schemaVersion: 1, language: 'zh' }))
+  const fixture = await serveComfyFixture()
+  require(path.join(staged, 'src/main.cjs'))
+  await click('a[href="/settings/providers"]')
+  const choose = "[...document.querySelectorAll('.provider-config-provider-button')].find(b => b.innerText.includes('ComfyUI'))"
+  await until('Boolean(' + choose + ')')
+  await evaluate(choose + '.scrollIntoView({block:"center"})')
+  await evaluate(choose + '.click()')
+  await until("document.querySelector('#comfyui-endpoint')?.value === 'http://127.0.0.1:8188'")
+  await click('.vp-theme-toggle')
+  await evaluate(`(() => { const t = document.querySelector('#comfyui-endpoint')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(t, ${JSON.stringify(fixture.endpoint)})
+    t.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+  await click('.provider-config-footer-actions button:has(svg.lucide-wifi)')
+  await until("document.querySelector('#comfyui-checkpoint')?.options.length === 2")
+  assert.equal(fixture.submissions.length, 0)
+  await click('.provider-config-primary-button')
+  await until("Boolean(document.querySelector('.provider-config-saved-badge'))")
+  const projectId = JSON.stringify(project.projectId)
+  const binding = await evaluate(`window.vibepaperDesktop.marketplace.discoverModels(${projectId}, { modality: 'image' }).then(result => result.bindings.find(m => m.providerId === 'comfyui'))`)
+  assert.equal(binding.available, true)
+  assert.equal(binding.providerType, 'local')
+  assert.ok(!JSON.stringify(binding).includes(fixture.endpoint))
+  if (output) {
+    await sleep(360)
+    const image = await window.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })
+    await fs.writeFile(path.join(output, 'comfyui.png'), image.resize({ width: 1050 }).toPNG())
+  }
+  await click('a[href="/marketplace"]')
+  const back = "[...document.querySelectorAll('button')].find(b => b.innerText.includes('返回画布'))"
+  await until('Boolean(' + back + ')')
+  await evaluate(back + '.click()')
+  await click('.react-flow__node[data-id="first"]')
+  await until("document.body.innerText.includes('ComfyUI')")
+  await click('button[title="生成"]')
+  const tasks = 'window.vibepaperDesktop.listTasks(' + projectId + ')'
+  await until(tasks + ".then(list => list.length && !['queued','running'].includes(list[0].status))")
+  const [task] = await evaluate(tasks)
+  assert.equal(task.status, 'succeeded', task.errorMessage || task.errorCode)
+  assert.equal(task.providerType, 'local')
+  assert.equal(task.modelId, binding.id)
+  assert.equal(fixture.submissions.length, 1)
+  assert.equal(fixture.submissions[0].prompt['4'].inputs.ckpt_name, 'sd15.safetensors')
+  assert.deepEqual(await fs.readFile(path.join(directory, '.vibepaper', 'generated', task.taskId, 'result.png')), fixture.png)
+  assert.ok(fixture.submissions[0].prompt['6'].inputs.text.includes('山间云雾'))
+  await until(`window.vibepaperDesktop.loadCanvas(${projectId}, ${JSON.stringify(project.canvasId)})
+    .then(c => JSON.stringify(c.nodes).includes(${JSON.stringify(task.taskId)}) && JSON.stringify(c.nodes).includes('succeeded'))`)
+  fixture.close()
+  console.log('PASS: local ComfyUI detection, catalog, image node, isolated worker and project PNG')
+  app.quit()
+}
+main().catch(error => { console.error(error); app.exit(1) })

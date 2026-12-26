@@ -14,6 +14,7 @@ import {
 } from './providerConfigurationEvents'
 import { getVideoDurationOptions } from '@/features/canvas/nodes/videoNodeParameters'
 import './ProviderConfigurationPage.css'
+import { ComfyUIEditor } from './ComfyUIEditor'
 import type {
   DesktopMcpProviderInputRequest,
   DesktopProvider,
@@ -421,6 +422,8 @@ export function ProviderConfigurationPage() {
             <div className="provider-config-loading"><Loader2 size={18} className="animate-spin" />{uiText("正在读取配置…")}</div>
           ) : error ? (
             <div className="provider-config-error" role="alert">{error instanceof Error ? error.message : uiText("读取模型配置失败。")}</div>
+          ) : selectedProvider?.id === 'comfyui' ? (
+            <ComfyUIEditor provider={selectedProvider} refresh={refreshCatalog} onCancel={() => navigate(returnTo)} />
           ) : selectedProvider && data ? (
             <>
             {mcpProviderInput?.providerId === selectedProvider.id && (
@@ -478,7 +481,7 @@ function ProviderNavItem({ provider, models, selected, onClick }: {
   const enabledCount = models.filter((model) =>
     model.providerId === provider.id && model.implemented && model.enabled,
   ).length
-  const serviceHint = provider.id.startsWith('plugin-') ? uiText('项目扩展') : provider.id === 'volcengine'
+  const serviceHint = provider.id === 'comfyui' ? uiText('本机文生图') : provider.id.startsWith('plugin-') ? uiText('项目扩展') : provider.id === 'volcengine'
     ? uiText("文本 / 图片服务")
     : provider.id === 'volcengine-ark'
       ? uiText("Seedance 视频服务")

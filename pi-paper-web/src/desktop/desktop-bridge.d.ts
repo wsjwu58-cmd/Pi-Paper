@@ -170,6 +170,7 @@ export interface DesktopProvider {
   timeoutSeconds: number
   /** Public probe capability; contains no credentials. */
   connectionTest?: { kind: string }
+  checkpoint?: string
 }
 
 /** Public model metadata only; credential values are never returned here. */
@@ -1321,6 +1322,8 @@ export interface DesktopBridge {
   getAgentRole(projectId: string, sessionId: string): Promise<{ binding: DesktopAgentRoleBinding | null }>
   setAgentRole(projectId: string, sessionId: string, binding: DesktopAgentRoleBinding | null): Promise<{ binding: DesktopAgentRoleBinding | null }>
   getProviderConfiguration(): Promise<DesktopProviderConfiguration>
+  probeComfyUI(endpoint: string): Promise<{ endpoint: string; checkpoints: string[] }>
+  saveComfyUI(input: { expectedRevision: number; endpoint?: string; checkpoint: string | null }): Promise<number>
   saveProviderConfiguration(input: DesktopProviderConfigurationInput): Promise<DesktopProviderConfiguration>
   clearProviderConfiguration(providerId: string, expectedRevision: number): Promise<DesktopProviderConfiguration>
   testProviderConfiguration(input: DesktopProviderConfigurationInput): Promise<DesktopProviderTestResult>

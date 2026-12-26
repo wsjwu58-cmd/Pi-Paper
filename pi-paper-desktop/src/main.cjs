@@ -61,6 +61,7 @@ const { createDramaBatchTaskInput } = require('./drama-render-batch.cjs')
 const { exportNodeOutput } = require('./node-export.cjs')
 const { registerCanvasMediaIpc } = require('./canvas-media.cjs')
 const { createProviderSettings } = require('./provider-settings.cjs')
+const comfyui = require('./comfyui.cjs')
 const { createMcpMainService } = require('./mcp-main-service.cjs')
 const { registerMarketplaceIpc } = require('./marketplace-ipc.cjs')
 const { createExtensionRpc, registerExtensionIpc, extensionList } = require('./extension-ipc.cjs')
@@ -147,7 +148,7 @@ function supportsInlineAudio(model) {
 }
 
 async function discoverDesktopModelBindings(query, includeCapabilities = false) {
-  const registry = await providerSettings.snapshot()
+  const registry = await desktopProviderSnapshot()
   const models = await getUnifiedAgentModelDirectory(registry)
   const { contributions } = await extensionList(extensionHostManager, activeProjectDirectory)
   const result = discoverModelBindings({ models, providers: registry.providers, extensionProviders: contributions.mediaProviders }, query)
@@ -192,9 +193,14 @@ async function activeCloudService(projectId, providerId) {
   return spec
 }
 
+async function desktopProviderSnapshot() {
+  const [catalog, settings] = await Promise.all([providerSettings.snapshot(), readDesktopSettings()])
+  return comfyui.withComfyUI(catalog, settings)
+}
+
 async function getUnifiedAgentModelDirectory(registrySnapshot) {
   const [registry, localTextModel] = await Promise.all([
-    registrySnapshot ?? providerSettings.snapshot(), getLocalTextModelConfig(),
+    registrySnapshot ?? desktopProviderSnapshot(), getLocalTextModelConfig(),
   ])
   const agnes = getAgnesModelCatalog(registry.providers.find((provider) => provider.id === AGNES_PROVIDER_ID)?.configured === true)
   const old = buildDesktopAgentModelDirectory(agnes, localTextModel, getLocalAudioModel())
@@ -431,6 +437,7 @@ async function startGenerationWorker() {
           ? Math.max(1, Math.min(4, payload.parameters.count)) : 1
         const timeout = payload?.modality === 'compose'
           ? Math.min(24 * 60 * 60 * 1000, composeInputCount * 4 * 60 * 1000 + 8 * 60 * 1000)
+          : payload?.providerId === comfyui.PROVIDER_ID ? comfyui.TIMEOUT_MS + 60_000
           : payload?.modality === 'video' ? 17 * 60 * 1000
           : payload?.providerType === 'cloud' && payload?.modality === 'image' ? imageCount * 10 * 60 * 1000
             : payload?.providerType === 'cloud' ? 8 * 60 * 1000
@@ -779,7 +786,8 @@ async function createAgentWorker() {
         if (!input.prompt.trim() && input.modality !== 'compose' && model.operation !== 'voice-change') {
           throw new Error('AGENT_GENERATION_INPUT_INVALID')
         }
-        if (input.providerType === 'local' && !['text', 'audio', 'compose'].includes(input.modality)) {
+        if (input.providerType === 'local' && !['text', 'audio', 'compose'].includes(input.modality)
+          && !(input.modality === 'image' && input.providerId === comfyui.PROVIDER_ID)) {
           throw new Error(input.providerType === 'cloud' ? 'CLOUD_CREDENTIAL_MISSING' : 'UNSUPPORTED_MODALITY')
         }
         if (mcpCommandId !== undefined) await reauthorizeMcp()
@@ -1041,6 +1049,11 @@ async function drainTaskQueue(projectId) {
         })
         workerMethod = `postprocess:${task.modality}`
         workerParameters = { ...parameters, sourcePath }
+      } else if (task.providerType === 'local' && task.providerId === comfyui.PROVIDER_ID) {
+        const config = comfyui.readConfig(await readDesktopSettings())
+        if (!config.checkpoint || config.revision !== parameters.comfyuiRevision || task.modelId !== comfyui.MODEL_ID
+          || task.modality !== 'image') throw codedError('LOCAL_MODEL_CONFIGURATION_CHANGED', 'ComfyUI 配置已更改，请重新创建任务。')
+        model = { providerId: comfyui.PROVIDER_ID, modelId: comfyui.MODEL_ID, endpoint: config.endpoint, checkpointName: config.checkpoint }
       } else if (task.providerType === 'local' && task.modality === 'audio') {
         if (task.providerId !== SAPI_PROVIDER_ID || task.modelId !== SAPI_MODEL_ID) {
           throw codedError('MODEL_UNAVAILABLE')
@@ -1152,6 +1165,7 @@ async function drainTaskQueue(projectId) {
         modelId: model.modelId,
         apiKey: model.apiKey,
         remoteTaskId: providerCheckpoint?.remoteTaskId,
+        ...(model.checkpointName ? { checkpointName: model.checkpointName } : {}),
         ...(model.cloudService ? { cloudService: model.cloudService } : {}),
         ...(model.officialPi ? { apiModelId: model.apiModelId, credentials: model.credentials, timeoutMs: model.timeoutMs,
           operation: model.model.operation, pluginKey: model.model.pluginKey,
@@ -1288,7 +1302,7 @@ async function readDesktopSettings() {
   if (!settings || typeof settings !== 'object' || Array.isArray(settings) || settings.schemaVersion !== 1) {
     throw new Error('桌面设置文件格式无效。')
   }
-  if (Object.keys(settings).some((key) => !['schemaVersion', 'localTextModel', 'localTextModelRevision'].includes(key))) {
+  if (Object.keys(settings).some((key) => !['schemaVersion', 'localTextModel', 'localTextModelRevision', 'comfyui', 'comfyuiRevision'].includes(key))) {
     throw new Error('桌面设置文件包含当前版本不支持的字段。')
   }
   return settings
@@ -1470,6 +1484,7 @@ async function getMcpProviderRevisions() {
   ])
   const revisions = Object.fromEntries((snapshot.providers || []).map((provider) => [provider.id, provider.revision || 0]))
   revisions['local-openai-compatible'] = localTextRevision
+  revisions[comfyui.PROVIDER_ID] = comfyui.readConfig(await readDesktopSettings()).revision
   return revisions
 }
 
@@ -1488,21 +1503,59 @@ function getLocalAudioModel() {
   }
 }
 
+// Local providers share one atomic settings file. Serialize read/modify/write across providers.
+let localSettingsWrite = Promise.resolve()
+function updateLocalSettings(change) {
+  const result = localSettingsWrite.then(async () => {
+    const settings = await readDesktopSettings()
+    const value = change(settings)
+    await writeDesktopSettings(settings)
+    return value
+  })
+  localSettingsWrite = result.catch(() => {})
+  return result
+}
+
 async function saveLocalTextModelConfig(input) {
   const config = normalizeLocalTextModelConfig(input)
-  const settings = await readDesktopSettings()
-  const revision = Number.isSafeInteger(settings.localTextModelRevision) ? settings.localTextModelRevision : settings.localTextModel ? 1 : 0
-  await writeDesktopSettings({ ...settings, schemaVersion: 1, localTextModel: config, localTextModelRevision: revision + 1 })
-  return config
+  return updateLocalSettings(settings => {
+    const revision = Number.isSafeInteger(settings.localTextModelRevision) ? settings.localTextModelRevision : settings.localTextModel ? 1 : 0
+    settings.localTextModel = config
+    settings.localTextModelRevision = revision + 1
+    return config
+  })
 }
 
 async function clearLocalTextModelConfig() {
-  const settings = await readDesktopSettings()
-  if (settings.localTextModel !== undefined) {
-    const revision = Number.isSafeInteger(settings.localTextModelRevision) ? settings.localTextModelRevision : 1
-    await writeDesktopSettings({ schemaVersion: 1, localTextModelRevision: revision + 1 })
+  return updateLocalSettings(settings => {
+    if (settings.localTextModel !== undefined) {
+      const revision = Number.isSafeInteger(settings.localTextModelRevision) ? settings.localTextModelRevision : 1
+      delete settings.localTextModel
+      settings.localTextModelRevision = revision + 1
+    }
+    return null
+  })
+}
+
+async function saveComfyUI(input) {
+  if (!input || !Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 0
+    || Object.keys(input).some(key => !['expectedRevision', 'endpoint', 'checkpoint'].includes(key))) throw codedError('INVALID_INPUT')
+  let config
+  if (input.checkpoint !== null) {
+    const { endpoint, checkpoints } = await comfyui.probe(input.endpoint)
+    if (!checkpoints.includes(input.checkpoint)) throw codedError('COMFYUI_CHECKPOINT', '请重新检测并选择可用的模型。')
+    config = { endpoint, checkpoint: input.checkpoint }
   }
-  return null
+  const revision = await updateLocalSettings(settings => {
+    if (comfyui.readConfig(settings).revision !== input.expectedRevision) throw codedError('PROVIDER_REVISION_CONFLICT', '配置版本已变化，请刷新后重试。')
+    if (config) settings.comfyui = config
+    else delete settings.comfyui
+    settings.comfyuiRevision = input.expectedRevision + 1
+    return settings.comfyuiRevision
+  })
+  mcpMainService?.notifyProviderConfigurationChanged(comfyui.PROVIDER_ID, revision)
+  void notifyAgentTaskState(agentProjectId)
+  return revision
 }
 
 async function stopGenerationWorker() {
@@ -1776,7 +1829,13 @@ async function createGenerationTaskInStore(input, { assertAuthorized } = {}) {
         throw codedError('MODEL_UNAVAILABLE')
       }
     }
-    if (input.modality === 'audio') {
+    if (input.modality === 'image' && input.providerId === comfyui.PROVIDER_ID) {
+      providerId = comfyui.PROVIDER_ID
+      modelId = comfyui.MODEL_ID
+      assertLocalBinding(providerId, modelId)
+      const parameters = comfyui.snapshotParameters(input, comfyui.readConfig(await readDesktopSettings()))
+      input = { ...input, prompt: parameters.prompt, parameters }
+    } else if (input.modality === 'audio') {
       providerId = SAPI_PROVIDER_ID
       modelId = SAPI_MODEL_ID
       assertLocalBinding(providerId, modelId)
@@ -2109,7 +2168,7 @@ function registerProjectIpc() {
         }
       }
       if (method === 'save' || method === 'clear') void notifyAgentTaskState(agentProjectId)
-      return result
+      return method === 'test' ? result : comfyui.withComfyUI(result, await readDesktopSettings())
     })
   }
   ipcMain.handle('desktop:node:export-output', async (event, input) => {
@@ -3137,6 +3196,14 @@ function registerProjectIpc() {
     }
     const settings = await clearArkApiKey()
     return settings
+  })
+  ipcMain.handle('desktop:model:probe-comfyui', (event, endpoint) => {
+    assertTrustedSender(event)
+    return comfyui.probe(endpoint)
+  })
+  ipcMain.handle('desktop:model:save-comfyui', (event, input) => {
+    assertTrustedSender(event)
+    return saveComfyUI(input)
   })
   ipcMain.handle('desktop:model:get-local-text', (event) => {
     assertTrustedSender(event)

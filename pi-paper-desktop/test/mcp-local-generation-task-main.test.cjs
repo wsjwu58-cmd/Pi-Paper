@@ -11,6 +11,9 @@ async function createTaskFixture(options = {}) {
   assert.ok(start >= 0 && end > start)
   const requests = []
   const context = vm.createContext({
+    comfyui: require('../src/comfyui.cjs'),
+    readDesktopSettings: async () => ({ comfyuiRevision: 2,
+      comfyui: { endpoint: 'http://localhost:8188', checkpoint: 'model.safetensors' } }),
     AGNES_PROVIDER_ID: 'agnes',
     ARK_PROVIDER_ID: 'volcengine',
     SAPI_PROVIDER_ID: 'local-sapi-tts',
@@ -57,6 +60,22 @@ function taskInput(overrides = {}) {
     ...overrides,
   }
 }
+
+test('Main snapshots the configured ComfyUI binding and ignores client-supplied endpoints and graphs', async () => {
+  const fixture = await createTaskFixture()
+  const input = taskInput({
+    providerId: 'comfyui', modelId: 'local-comfyui-image', modality: 'image', prompt: 'a lake',
+    parameters: { endpoint: 'https://invalid.example', workflow: {}, comfyuiRevision: 77, ratio: '3:2', size: '1K' },
+  })
+  const image = await fixture.create(input)
+  assert.equal(image.parameters.comfyuiRevision, 2)
+  assert.equal(image.parameters.endpoint, undefined)
+  assert.equal(image.parameters.workflow, undefined)
+  assert.equal(image.parameters.ratio, '3:2')
+  await assert.rejects(fixture.create({ ...input, modelId: 'other' }), { code: 'MODEL_UNAVAILABLE' })
+  await assert.rejects(fixture.create(input, { assertAuthorized: async () => { throw new Error('revoked') } }), /revoked/)
+  assert.equal(fixture.requests.length, 1)
+})
 
 test('Main accepts exact local text, SAPI, and postprocess bindings while keeping cloud providers scoped', async () => {
   const fixture = await createTaskFixture()

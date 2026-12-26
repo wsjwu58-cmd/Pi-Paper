@@ -450,6 +450,7 @@ html[data-theme='dark'] .provider-config-page .provider-config-result {
 }
 
 .provider-config-field input,
+.provider-config-field select,
 .provider-config-default-item > select,
 .provider-config-parameter-row select,
 .provider-config-parameter-row input {
@@ -510,6 +511,7 @@ html[data-theme='dark'] .provider-config-page .provider-config-result {
 }
 
 .provider-config-field input:focus,
+.provider-config-field select:focus,
 .provider-config-default-item > select:focus,
 .provider-config-parameter-row select:focus,
 .provider-config-parameter-row input:focus {
@@ -518,6 +520,7 @@ html[data-theme='dark'] .provider-config-page .provider-config-result {
 }
 
 .provider-config-field input:disabled,
+.provider-config-field select:disabled,
 .provider-config-default-item > select:disabled,
 .provider-config-parameter-row select:disabled,
 .provider-config-parameter-row input:disabled {

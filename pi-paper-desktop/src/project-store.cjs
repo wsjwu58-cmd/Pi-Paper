@@ -8,6 +8,7 @@ const { backup, DatabaseSync } = require('node:sqlite')
 const { imageThumbnail } = require('./asset-thumbnail.cjs')
 const { AGNES_MODELS, AGNES_PROVIDER_ID } = require('./agnes-model-catalog.cjs')
 const { ARK_MODELS, ARK_PROVIDER_ID } = require('./ark-model-catalog.cjs')
+const comfyui = require('./comfyui.cjs')
 
 const PROJECT_SCHEMA_VERSION = 1
 const CANVAS_SCHEMA_VERSION = 1
@@ -5490,7 +5491,9 @@ function createLocalProjectStore() {
     return enqueue(async () => {
       if (!active || projectId !== active.metadata.projectId) throw new Error('当前项目已更改。')
       const task = active.database.prepare('SELECT * FROM tasks WHERE task_id = ?').get(taskId)
-      if (!task || task.status !== 'running' || task.provider_type !== 'cloud') throw new Error('TASK_STATE_CONFLICT')
+      const localComfy = task?.provider_type === 'local' && task.provider_id === comfyui.PROVIDER_ID
+        && task.model_id === comfyui.MODEL_ID && task.modality === 'image'
+      if (!task || task.status !== 'running' || (task.provider_type !== 'cloud' && !localComfy)) throw new Error('TASK_STATE_CONFLICT')
       if (!isRecord(checkpoint) || !['submitting', 'submitted'].includes(checkpoint.phase)
         || checkpoint.phase === 'submitted' && (typeof checkpoint.remoteTaskId !== 'string'
           || !checkpoint.remoteTaskId || checkpoint.remoteTaskId.length > 2048 || /[\u0000-\u001f]/u.test(checkpoint.remoteTaskId))) {
@@ -5742,6 +5745,7 @@ function createLocalProjectStore() {
       }
       const providerCheckpoint = latestProviderCheckpoint(active.database, taskId)
       if (providerCheckpoint?.phase === 'submitting') {
+        if (current.provider_id === comfyui.PROVIDER_ID) throw new Error('ComfyUI 提交结果待确认，请先检查本机队列。')
         throw new Error('官方生成任务的提交结果待确认，不能安全重新提交；请先在供应商处核实。')
       }
       if (current.status === 'interrupted' && current.provider_type === 'cloud' && !providerCheckpoint?.remoteTaskId) {

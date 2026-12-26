@@ -1,4 +1,5 @@
 {
+  "comfyui": "https://docs.comfy.org/development/comfyui-server/comms_routes",
   "zhipu": "https://docs.bigmodel.cn/",
   "anthropic": "https://platform.claude.com/docs/en/api/overview",
   "deepseek": "https://api-docs.deepseek.com/",

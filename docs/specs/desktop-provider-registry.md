@@ -48,6 +48,16 @@ Ark 参考请求选用 `doubao-seedance-2-5-260628`。官方[模型目录](https
 
 官方接口入口：[OpenAI](https://platform.openai.com/docs/api-reference/introduction)、[Claude](https://platform.claude.com/docs/en/api/overview)、[Gemini](https://ai.google.dev/api)、[DeepSeek](https://api-docs.deepseek.com/)、[阿里云百炼](https://docs.modelstudio.console.alibabacloud.com/en/model-studio/text-generation)。这些链接用于实施时核验协议和能力，不意味着所有模态已接入。
 
+## ComfyUI 本机文生图
+
+1. 在本机启动 ComfyUI，将可用的 SD 1.5 或 SDXL 完整模型放入 `models/checkpoints`。
+2. 在「API 配置 → ComfyUI」填写服务地址，默认使用 `http://127.0.0.1:8188`。点击「检测连接」读取本机服务状态和模型列表。选择模型后点击「保存并启用」。
+3. 在图片节点选择 ComfyUI，填写提示词并选择画幅。SD 1.5 可先选 512，SDXL 可先选 1K。每次生成一张 PNG，结果随项目保存。
+
+连接仅支持本机 HTTP 回环地址。内置工作流使用标准 CheckpointLoaderSimple、CLIPTextEncode、EmptyLatentImage、KSampler、VAEDecode 和 SaveImage 节点，不读取 API Key。暂不支持导入自定义工作流、参考图、视频和数字人口型同步。清除配置会停用入口，保留项目中的图片。
+
+按 [ComfyUI 本机服务接口](https://docs.comfy.org/development/comfyui-server/comms_routes)提交工作流后，记录返回的 `prompt_id`。重启后按原 ID 查历史结果。提交结果未知时需检查 ComfyUI 队列。取消桌面任务会停止本地等待，不会中断 ComfyUI 的共享队列。
+
 ## 2026-12-26 模型目录增量
 
 本次增加 19 个文本、3 个图片、7 个视频和 1 个语音型号。新条目默认关闭，在 API 配置选择并保存后生效。保留原有绑定 ID、历史会话、默认模型和 72 项迁移基线。下表列出接入的能力子集，账户权限与地区可用性以服务商为准。协议测试使用本地响应样本。

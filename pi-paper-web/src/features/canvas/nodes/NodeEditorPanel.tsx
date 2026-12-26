@@ -288,7 +288,7 @@ export function NodeFloatingToolbar({
         if (!selected) throw new Error(uiText("请先在模型配置中启用已适配的{0}模型。", { 0: modality === 'video' ? '视频' : '图片' }))
         model = selected.id
         desktopOptions = {
-          providerType: 'cloud',
+          providerType: selected.providerType === 'local' ? 'local' : 'cloud',
           providerId: selected.providerId,
           modelId: selected.id,
         }
@@ -1392,7 +1392,7 @@ function StandardNodeEditorDialog({
         10,
         {
           providerType: selectedDesktopModel?.providerType ?? (selectedModel?.provider === 'local' ? 'local' : 'cloud'),
-          ...(selectedDesktopModel?.providerType !== 'local' && selectedDesktopModel?.providerId
+          ...(selectedDesktopModel?.providerId && (selectedDesktopModel.providerType !== 'local' || selectedDesktopModel.providerId === 'comfyui')
             ? { providerId: selectedDesktopModel.providerId, modelId: selectedModel?.name }
             : {}),
         },
