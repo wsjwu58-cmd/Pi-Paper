@@ -303,7 +303,7 @@ async function prepareProject(runRoot, appDirectory) {
 async function main() {
   if (process.platform !== 'win32') throw new Error('The installed MCP smoke currently runs on Windows only.')
   const appExecutable = path.resolve(process.argv[2] || path.join(desktopRoot, 'release', 'win-unpacked', 'Pi-Paper.exe'))
-  const installerPath = path.resolve(process.argv[3] || path.join(desktopRoot, 'release', 'Pi-Paper-0.1.0-win-x64.exe'))
+  const installerPath = path.resolve(process.argv[3] || path.join(desktopRoot, 'release', `Pi-Paper-${require('../package.json').version}-win-x64.exe`))
   const executionSource = process.argv[4] || 'packaged runtime payload launched directly without installer registration'
   const installDirectory = path.dirname(appExecutable)
   const appDirectory = path.join(installDirectory, 'resources', 'app')

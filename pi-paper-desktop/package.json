@@ -1,6 +1,6 @@
 {
   "name": "pi-paper-desktop",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "productName": "Pi-Paper",
   "description": "Electron host for the Pi-Paper local desktop app",

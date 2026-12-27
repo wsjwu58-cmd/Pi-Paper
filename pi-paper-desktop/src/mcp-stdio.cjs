@@ -630,7 +630,7 @@ function createMcpStdioBridge(options = {}) {
     throw new BridgeFailure('MCP_LAUNCH_CONFIGURATION_INVALID')
   }
 
-  const server = new Server({ name: 'vibepaper-desktop-mcp', version: '0.1.0' }, { capabilities: { tools: { listChanged: true } } })
+  const server = new Server({ name: 'vibepaper-desktop-mcp', version: require('../package.json').version }, { capabilities: { tools: { listChanged: true } } })
   const transport = transportOverride || new StdioServerTransport(stdin, stdout, { maxBufferSize: 1024 * 1024 })
   let instance = null
   let session = null

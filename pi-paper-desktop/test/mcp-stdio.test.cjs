@@ -487,6 +487,7 @@ test('offline catalogue refreshes once after an authenticated recovery without r
   const running = bridge.start()
   try {
     await client.connect(clientTransport)
+    assert.equal(client.getServerVersion().version, require('../package.json').version)
     assert.equal(client.getServerCapabilities().tools.listChanged, true)
     assert.deepEqual((await client.listTools()).tools.map(tool => tool.name), ['get_context'])
     assert.equal((await client.callTool({ name: 'get_context', arguments: {} })).structuredContent.errorCode, 'DESKTOP_NOT_RUNNING')
