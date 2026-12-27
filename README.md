@@ -24,19 +24,26 @@ Pi-Paper 是一款面向单用户的桌面创作工具。在无限画布上连�
 
 ## 下载
 
-从 [GitHub Releases](https://github.com/wsjwu58-cmd/Pi-Paper/releases/tag/v0.1.0) 下载 **v0.1.0 桌面预发布版**，或使用以下安装包直链。
+从 [GitHub Releases](https://github.com/wsjwu58-cmd/Pi-Paper/releases/tag/v0.1.1) 下载 **v0.1.1 桌面预发布版**，或使用以下安装包直链。
 
 | 平台 | 架构 / 格式 | 下载 |
 | --- | --- | --- |
-| Windows | x64 安装程序 | [Pi-Paper-0.1.0-win-x64.exe](https://github.com/wsjwu58-cmd/Pi-Paper/releases/download/v0.1.0/Pi-Paper-0.1.0-win-x64.exe) |
-| macOS | Apple Silicon (arm64), DMG | [Pi-Paper-0.1.0-mac-arm64.dmg](https://github.com/wsjwu58-cmd/Pi-Paper/releases/download/v0.1.0/Pi-Paper-0.1.0-mac-arm64.dmg) |
-| macOS | Intel (x64), DMG | [Pi-Paper-0.1.0-mac-x64.dmg](https://github.com/wsjwu58-cmd/Pi-Paper/releases/download/v0.1.0/Pi-Paper-0.1.0-mac-x64.dmg) |
-| Linux | x86_64, AppImage | [Pi-Paper-0.1.0-linux-x86_64.AppImage](https://github.com/wsjwu58-cmd/Pi-Paper/releases/download/v0.1.0/Pi-Paper-0.1.0-linux-x86_64.AppImage) |
-| Linux | Debian / Ubuntu amd64, DEB | [Pi-Paper-0.1.0-linux-amd64.deb](https://github.com/wsjwu58-cmd/Pi-Paper/releases/download/v0.1.0/Pi-Paper-0.1.0-linux-amd64.deb) |
+| Windows | x64 安装程序 | [Pi-Paper-0.1.1-win-x64.exe](https://github.com/wsjwu58-cmd/Pi-Paper/releases/download/v0.1.1/Pi-Paper-0.1.1-win-x64.exe) |
+| macOS | Apple Silicon (arm64), DMG | [Pi-Paper-0.1.1-mac-arm64.dmg](https://github.com/wsjwu58-cmd/Pi-Paper/releases/download/v0.1.1/Pi-Paper-0.1.1-mac-arm64.dmg) |
+| macOS | Intel (x64), DMG | [Pi-Paper-0.1.1-mac-x64.dmg](https://github.com/wsjwu58-cmd/Pi-Paper/releases/download/v0.1.1/Pi-Paper-0.1.1-mac-x64.dmg) |
+| Linux | x86_64, AppImage | [Pi-Paper-0.1.1-linux-x86_64.AppImage](https://github.com/wsjwu58-cmd/Pi-Paper/releases/download/v0.1.1/Pi-Paper-0.1.1-linux-x86_64.AppImage) |
+| Linux | Debian / Ubuntu amd64, DEB | [Pi-Paper-0.1.1-linux-amd64.deb](https://github.com/wsjwu58-cmd/Pi-Paper/releases/download/v0.1.1/Pi-Paper-0.1.1-linux-amd64.deb) |
 
-[SHA-256 校验值](https://github.com/wsjwu58-cmd/Pi-Paper/releases/download/v0.1.0/SHA256SUMS.txt) · [构建清单](https://github.com/wsjwu58-cmd/Pi-Paper/releases/download/v0.1.0/build-manifest.json) · [全部版本](https://github.com/wsjwu58-cmd/Pi-Paper/releases)
+[SHA-256 校验值](https://github.com/wsjwu58-cmd/Pi-Paper/releases/download/v0.1.1/SHA256SUMS.txt) · [构建清单](https://github.com/wsjwu58-cmd/Pi-Paper/releases/download/v0.1.1/build-manifest.json) · [全部版本](https://github.com/wsjwu58-cmd/Pi-Paper/releases)
 
 当前为开发预发布版。Windows 安装包未签名，macOS 安装包尚未通过 Apple 公证。安装与首次运行说明见[桌面版安装与使用](./pi-paper-desktop/README.md)。
+
+### v0.1.1 有哪些变化
+
+- **创造模式和插件市场**。让小P编写项目插件，直接从「添加节点」选择已启用的节点。外部代码需要手动信任，创造模式写入的代码会自动加载。
+- **本机 ComfyUI**。在「API 配置」导入 API 格式的工作流，确认参数和素材映射后，可从画布或 Agent 生成图片、视频或音频。另有[数字人口播示例](./examples/extensions/digital-human/README.md)。
+- **对话与模型**。支持中英文离线语音输入、按模型调节推理强度，新增 30 个模型选项。改进回复等待提示、生成动效和暗色模式。
+- **本地 MCP**。从插件市场授权外部客户端访问当前画布，生成任务需在客户端确认。[连接指南](./docs/guides/desktop-mcp.md)
 
 ## 界面语言
 
@@ -56,7 +63,7 @@ Pi-Paper 支持中文和英文。首次启动时，中文系统语言使用中�
 
 | 能力 | 桌面版行为 |
 | --- | --- |
-| 画布创作 | 原版无限画布，支持平移缩放、六类节点、自动保存、连线规则、上游引用和 JSON 导入导出 |
+| 画布创作 | 原版无限画布，支持平移缩放、六类基础节点和插件节点、自动保存、连线规则、上游引用和 JSON 导入导出 |
 | 小P（Xiaop）Agent 助手 | 保留原版创作角色与工具链，支持感知画布的对话、进度展示、执行记录和本地会话历史 |
 | 多模态生成 | 通过已实现的模型绑定执行文本、图像、视频、音频和合成任务；任务状态与具体失败原因在对应节点展示 |
 | 受控创作流程 | Agent 经本地工具网关修改画布；单个和批量生成均需确认，恢复前查询持久化任务与幂等记录 |
@@ -128,9 +135,9 @@ docker compose up -d --build --wait --wait-timeout 180
 - Node.js **22.19.0 或更新版本**、npm，以及用于前端锁文件的 pnpm。
 - 首次安装依赖，以及用户主动选择的云端模型调用，需要网络连接。
 - 本地视频合成与相关媒体处理需要 FFmpeg。设置 `VIBEPAPER_FFMPEG_PATH` / `FFMPEG_PATH`，或将 FFmpeg 加入 `PATH`。
-- 当前 Windows 本地语音路径使用 Windows SAPI，尚不是跨平台语音实现。
+- Agent 语音输入使用随包提供的离线识别模型，需要麦克风权限。Windows 本地语音合成使用 SAPI。
 
-桌面启动无需 Java 服务、Docker、PostgreSQL、Redis、Nacos、RocketMQ 或平台账户。可从 [GitHub Releases](https://github.com/wsjwu58-cmd/Pi-Paper/releases/tag/v0.1.0) 下载安装包。Windows 包含运行时图标修复；macOS 提供 Intel 和 Apple Silicon DMG；Linux 提供 AppImage 和 DEB。当前为开发预发布版，尚无 Windows 分发签名与 Apple 公证。
+桌面启动无需 Java 服务、Docker、PostgreSQL、Redis、Nacos、RocketMQ 或平台账户。可从 [GitHub Releases](https://github.com/wsjwu58-cmd/Pi-Paper/releases/tag/v0.1.1) 下载安装包。升级前请关闭应用并备份项目。
 
 ### 安装依赖
 

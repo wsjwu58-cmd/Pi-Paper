@@ -24,19 +24,26 @@ Pi-Paper is a single-user desktop creative workspace. Connect text, images, vide
 
 ## Downloads
 
-Download the **v0.1.0 desktop prerelease** from [GitHub Releases](https://github.com/wsjwu58-cmd/Pi-Paper/releases/tag/v0.1.0), or use the direct installer links below.
+Download the **v0.1.1 desktop prerelease** from [GitHub Releases](https://github.com/wsjwu58-cmd/Pi-Paper/releases/tag/v0.1.1), or use the direct installer links below.
 
 | Platform | Architecture / format | Download |
 | --- | --- | --- |
-| Windows | x64 installer | [Pi-Paper-0.1.0-win-x64.exe](https://github.com/wsjwu58-cmd/Pi-Paper/releases/download/v0.1.0/Pi-Paper-0.1.0-win-x64.exe) |
-| macOS | Apple Silicon (arm64), DMG | [Pi-Paper-0.1.0-mac-arm64.dmg](https://github.com/wsjwu58-cmd/Pi-Paper/releases/download/v0.1.0/Pi-Paper-0.1.0-mac-arm64.dmg) |
-| macOS | Intel (x64), DMG | [Pi-Paper-0.1.0-mac-x64.dmg](https://github.com/wsjwu58-cmd/Pi-Paper/releases/download/v0.1.0/Pi-Paper-0.1.0-mac-x64.dmg) |
-| Linux | x86_64, AppImage | [Pi-Paper-0.1.0-linux-x86_64.AppImage](https://github.com/wsjwu58-cmd/Pi-Paper/releases/download/v0.1.0/Pi-Paper-0.1.0-linux-x86_64.AppImage) |
-| Linux | Debian / Ubuntu amd64, DEB | [Pi-Paper-0.1.0-linux-amd64.deb](https://github.com/wsjwu58-cmd/Pi-Paper/releases/download/v0.1.0/Pi-Paper-0.1.0-linux-amd64.deb) |
+| Windows | x64 installer | [Pi-Paper-0.1.1-win-x64.exe](https://github.com/wsjwu58-cmd/Pi-Paper/releases/download/v0.1.1/Pi-Paper-0.1.1-win-x64.exe) |
+| macOS | Apple Silicon (arm64), DMG | [Pi-Paper-0.1.1-mac-arm64.dmg](https://github.com/wsjwu58-cmd/Pi-Paper/releases/download/v0.1.1/Pi-Paper-0.1.1-mac-arm64.dmg) |
+| macOS | Intel (x64), DMG | [Pi-Paper-0.1.1-mac-x64.dmg](https://github.com/wsjwu58-cmd/Pi-Paper/releases/download/v0.1.1/Pi-Paper-0.1.1-mac-x64.dmg) |
+| Linux | x86_64, AppImage | [Pi-Paper-0.1.1-linux-x86_64.AppImage](https://github.com/wsjwu58-cmd/Pi-Paper/releases/download/v0.1.1/Pi-Paper-0.1.1-linux-x86_64.AppImage) |
+| Linux | Debian / Ubuntu amd64, DEB | [Pi-Paper-0.1.1-linux-amd64.deb](https://github.com/wsjwu58-cmd/Pi-Paper/releases/download/v0.1.1/Pi-Paper-0.1.1-linux-amd64.deb) |
 
-[SHA-256 checksums](https://github.com/wsjwu58-cmd/Pi-Paper/releases/download/v0.1.0/SHA256SUMS.txt) · [Build manifest](https://github.com/wsjwu58-cmd/Pi-Paper/releases/download/v0.1.0/build-manifest.json) · [All releases](https://github.com/wsjwu58-cmd/Pi-Paper/releases)
+[SHA-256 checksums](https://github.com/wsjwu58-cmd/Pi-Paper/releases/download/v0.1.1/SHA256SUMS.txt) · [Build manifest](https://github.com/wsjwu58-cmd/Pi-Paper/releases/download/v0.1.1/build-manifest.json) · [All releases](https://github.com/wsjwu58-cmd/Pi-Paper/releases)
 
 This is a development prerelease. The Windows installer is unsigned, and the macOS packages are not notarized by Apple. See [desktop setup and usage](./pi-paper-desktop/README.md) for installation and first-run guidance.
+
+### What changed in v0.1.1
+
+- **Creator mode and marketplace** let Xiaop write project plugins. Enabled nodes appear in the regular node menu. Creator mode loads its own code automatically. Imported code requires your trust.
+- **Local ComfyUI** runs API-format workflows for images, video or audio from the canvas and Agent after you review the input mappings. See the [digital presenter example](./examples/extensions/digital-human/README.md).
+- **Chat and models** now include offline Chinese and English dictation, model-specific reasoning controls and 30 new model options. Waiting indicators, generation effects and dark mode have been refined.
+- **Local MCP** connects external clients to your current canvas from the marketplace. Generation requires confirmation in the client. See the [connection guide](./docs/guides/desktop-mcp.md).
 
 ## Interface language
 
@@ -56,7 +63,7 @@ Use the default desktop branch for the instructions below.
 
 | Capability | Desktop behavior |
 | --- | --- |
-| Canvas-first creation | Original infinite canvas with pan/zoom, six node types, autosave, connection rules, upstream references, and JSON import/export |
+| Canvas-first creation | Original infinite canvas with pan/zoom, six built-in node types and plugin nodes, autosave, connection rules, upstream references, and JSON import/export |
 | Xiaop (小P) Agent companion | Original creative role and tool chain, canvas-aware conversation, progress, execution records, and local session history |
 | Multimodal generation | Text, image, video, audio, and composition tasks through implemented model bindings; task status and specific failures remain visible in their nodes |
 | Controlled workflows | Agent canvas edits use the local tool gateway. Single and batch generation require confirmation; recovery checks durable tasks and idempotency records before continuing |
@@ -129,9 +136,9 @@ Open **http://127.0.0.1:8080/vnc.html** and enter the generated noVNC password. 
 - Node.js **22.19.0 or newer**, npm, and pnpm for the frontend lockfile.
 - Network access for initial dependency installation and any cloud model calls you choose to make.
 - FFmpeg for local video composition and relevant media processing. Set `VIBEPAPER_FFMPEG_PATH` / `FFMPEG_PATH`, or make FFmpeg available on `PATH`.
-- Windows SAPI provides the current Windows local speech path; it is not a cross-platform speech implementation.
+- Agent dictation uses a bundled offline model and requires microphone access. Local text-to-speech on Windows uses SAPI.
 
-Desktop startup does not require Java services, Docker, PostgreSQL, Redis, Nacos, RocketMQ, or a platform account. Installers are available from [GitHub Releases](https://github.com/wsjwu58-cmd/Pi-Paper/releases/tag/v0.1.0). Windows includes the runtime icon fix; macOS provides Intel and Apple Silicon DMGs; Linux provides AppImage and DEB. These are development prereleases without Windows distribution signing or Apple notarization.
+Desktop startup does not require Java services, Docker, PostgreSQL, Redis, Nacos, RocketMQ, or a platform account. Installers are available from [GitHub Releases](https://github.com/wsjwu58-cmd/Pi-Paper/releases/tag/v0.1.1). Close the app and back up your projects before upgrading.
 
 ### Install
 

@@ -4,7 +4,7 @@
 
 ## 文件与预览
 
-- `index.html`：中文内容、GitHub 与 v0.1.0 Releases 链接。
+- `index.html`：中文内容、GitHub 与 v0.1.1 Releases 链接。
 - `styles.css`：响应式布局、纸张纹理和视觉样式。
 - `script.js`：产品截图切换、键盘导航、原生截图预览弹窗与滚动动画。
 - `assets/`：已准备的产品截图、图标与小P插画。原始 PNG 留作源素材，不进入公开部署包。
@@ -70,7 +70,7 @@ certbot certonly --webroot -w /var/www/pi-paper/acme -d wsjaly.cn --cert-name ws
 
 ## 内容维护
 
-GitHub 仓库：<https://github.com/wsjwu58-cmd/Pi-Paper>。通过 GitHub API 核实当前默认分支为 `feat/desktop-local-migration`，v0.1.0 提供 Windows x64、macOS arm64/x64、Linux AppImage/deb。下载按钮统一进入该版本的 Releases 页面，让用户查看说明并选择架构。
+GitHub 仓库：<https://github.com/wsjwu58-cmd/Pi-Paper>。通过 GitHub API 核实当前默认分支为 `feat/desktop-local-migration`，v0.1.1 提供 Windows x64、macOS arm64/x64、Linux AppImage/deb。下载按钮统一进入该版本的 Releases 页面，让用户查看说明并选择架构。
 
 不宣传模型调用免费、全部模型已完成验证或云端请求不离开本机。下载包可用与各平台完整验收分别说明；能力和边界以桌面版 README、功能规格及版本说明为准。参考录屏用于版式观察，不发布录屏或参考产品素材。
 

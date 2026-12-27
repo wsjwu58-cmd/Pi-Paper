@@ -6,7 +6,7 @@ Pi-Paper 的单用户桌面版：使用 Electron 运行原 `pi-paper-web` 页面
 
 ## 安装包与 Docker
 
-[GitHub Releases](https://github.com/wsjwu58-cmd/Pi-Paper/releases/tag/v0.1.0) 提供 Windows x64、macOS Intel / Apple Silicon 和 Linux x64 安装包，Windows 已修复运行窗口图标。当前为未完成全部手工验收的开发预发布包。
+[GitHub Releases](https://github.com/wsjwu58-cmd/Pi-Paper/releases/tag/v0.1.1) 提供 Windows x64、macOS Intel / Apple Silicon 和 Linux x64 安装包。本次开发预发布版新增创造模式、本机 ComfyUI 工作流、离线语音输入及本地 MCP 连接。升级前请先关闭应用并备份项目。
 
 需要通过浏览器访问时，按 [Docker/noVNC 文档](../docker/README.md) 运行同一套 Linux Electron 桌面。容器数据位于 Docker 主机，项目选择 `/projects`；用户目录、系统凭据库和项目分别使用持久卷。此可选路径不会把普通桌面启动改为依赖 Docker。
 
