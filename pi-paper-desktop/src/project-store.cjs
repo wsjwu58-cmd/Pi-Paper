@@ -5492,7 +5492,8 @@ function createLocalProjectStore() {
       if (!active || projectId !== active.metadata.projectId) throw new Error('当前项目已更改。')
       const task = active.database.prepare('SELECT * FROM tasks WHERE task_id = ?').get(taskId)
       const localComfy = task?.provider_type === 'local' && task.provider_id === comfyui.PROVIDER_ID
-        && task.model_id === comfyui.MODEL_ID && task.modality === 'image'
+        && ((task.model_id === comfyui.MODEL_ID && task.modality === 'image')
+          || (comfyui.isWorkflowId(task.model_id) && ['image', 'video', 'audio'].includes(task.modality)))
       if (!task || task.status !== 'running' || (task.provider_type !== 'cloud' && !localComfy)) throw new Error('TASK_STATE_CONFLICT')
       if (!isRecord(checkpoint) || !['submitting', 'submitted'].includes(checkpoint.phase)
         || checkpoint.phase === 'submitted' && (typeof checkpoint.remoteTaskId !== 'string'

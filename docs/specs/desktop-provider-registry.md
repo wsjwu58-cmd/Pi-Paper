@@ -48,17 +48,45 @@ Ark 参考请求选用 `doubao-seedance-2-5-260628`。官方[模型目录](https
 
 官方接口入口：[OpenAI](https://platform.openai.com/docs/api-reference/introduction)、[Claude](https://platform.claude.com/docs/en/api/overview)、[Gemini](https://ai.google.dev/api)、[DeepSeek](https://api-docs.deepseek.com/)、[阿里云百炼](https://docs.modelstudio.console.alibabacloud.com/en/model-studio/text-generation)。这些链接用于实施时核验协议和能力，不意味着所有模态已接入。
 
-## ComfyUI 本机文生图
+## ComfyUI 本机工作流
+
+在「API 配置 → ComfyUI」填写回环 HTTP 地址，默认使用 `http://127.0.0.1:8188`。服务和模型需自行安装。宿主不使用 API Key，不连接云端 Comfy，不跟随重定向。
+
+### 导入 API 工作流
+
+1. 在本机 ComfyUI 跑通工作流，使用「文件 → 导出（API）」保存 JSON。支持节点编号到 `class_type`、`inputs` 的映射，也可包裹在 `prompt` 对象里。普通编辑器画布 JSON 需要重新导出。
+2. 在「API 工作流」选择文件或粘贴内容，点击「检查工作流」。宿主用 `GET /object_info/{node_class}` 读取本机节点和模型选项，不提交任务。缺少自定义节点或模型时请在 ComfyUI 里修复，重新导出或检查。
+3. 选择一个保存节点、主提示词输入、同类素材的连线顺序和开放参数。选择「不使用画布提示词」可以运行纯素材处理工作流。未勾选的字段使用导入值。数字、开关、文本及枚举按本机定义生成控件。
+4. 检查节点类型和源 JSON，确认信任后保存。在画布对应的图片、视频或音频节点里选择工作流名称。音频节点使用 ComfyUI 选项卡。按映射连接上游或上传项目素材，展开「工作流参数」调整后生成。移除绑定会保留已有结果。
+5. 可先用[图片缩放示例](../../examples/comfyui/resize-image-api.json)试用。仅需内置的 LoadImage、ImageScale 和 SaveImage，无需 checkpoint。连接一张图片并修改宽高，结果应为 PNG。
+
+每个绑定只运行所选保存节点及其依赖。一个文件可按不同输出分别命名并启用。一次读取所选输出的第一个文件。
+
+| 类型 | 素材入口 | 保存节点 | 文件 |
+| --- | --- | --- | --- |
+| 图片 | LoadImage、LoadImageMask | SaveImage | PNG |
+| 视频 | LoadVideo、VHS_LoadVideo | SaveVideo、SaveWEBM、开启保存的 VHS_VideoCombine | MP4、WebM |
+| 音频 | LoadAudio、VHS_LoadAudio | SaveAudioMP3、SaveAudioAdvanced | MP3，支持 WAV 选项的节点也可使用 WAV |
+
+只接受当前项目的素材或已完成任务引用。生成前重新验证所选节点和参数，再通过 `POST /upload/image` 上传到本机 ComfyUI 输入目录。本机 ComfyUI 会保留输入和生成文件，请按需管理。导入上限为 1 MiB、256 个节点、所选分支 80 种节点和 16 个素材输入，输入合计上限 128 MiB，输出上限 256 MiB。暂不支持多批次、云 API 节点、未映射的复杂控件或 FLAC 输出。自定义节点运行在用户的 ComfyUI 服务中，宿主不能隔离第三方节点自身的读写或网络行为，请只使用可信代码。
+
+Agent 使用统一模型目录的 `constraints.comfyWorkflow`。创造模式通过 `ctx.media.listModels()` 返回的 `comfyWorkflow` 按 `inputs[].kind` 和从零开始的 `index` 传 `referenceImages`、`referenceVideos` 和 `referenceAudios`，用 `workflowParameters` 传开放参数，例如 `{"2.width":768}`。调用 `submitHostGeneration` 须经确认，再用 `waitForTask` 回读结果。宿主只按已保存绑定运行，不接受任务提供的原始图、路径或服务地址。使用[数字人示例](../../examples/extensions/digital-human/README.md)时选择 `comfyui-workflow` 并提供一张人像和一段配音。口型同步依赖实际导入的模型和工作流。
+
+### 内置文生图
 
 1. 在本机启动 ComfyUI，将可用的 SD 1.5 或 SDXL 完整模型放入 `models/checkpoints`。
 2. 在「API 配置 → ComfyUI」填写服务地址，默认使用 `http://127.0.0.1:8188`。点击「检测连接」读取本机服务状态和模型列表。选择模型后点击「保存并启用」。
 3. 在图片节点选择 ComfyUI，填写提示词并选择画幅。SD 1.5 可先选 512，SDXL 可先选 1K。每次生成一张 PNG，结果随项目保存。
 
-连接仅支持本机 HTTP 回环地址。内置工作流使用标准 CheckpointLoaderSimple、CLIPTextEncode、EmptyLatentImage、KSampler、VAEDecode 和 SaveImage 节点，不读取 API Key。暂不支持导入自定义工作流、参考图、视频和数字人口型同步。清除配置会停用入口，保留项目中的图片。
+内置工作流使用标准 CheckpointLoaderSimple、CLIPTextEncode、EmptyLatentImage、KSampler、VAEDecode 和 SaveImage 节点。停用内置文生图不影响导入的工作流。
 
 内置工作流将 KSampler 固定为 22 步、CFG 7、`euler` 采样器、`normal` 调度器和去噪强度 1。这些参数没有在配置页开放。模型列表来自本机 checkpoint 目录，列出文件不代表它一定兼容该工作流。
 
-按 [ComfyUI 本机服务接口](https://docs.comfy.org/development/comfyui-server/comms_routes)，通过 `GET /system_stats` 和 `GET /object_info/CheckpointLoaderSimple` 检测连接并列出模型。生成时通过 `POST /prompt` 提交工作流并记录 `prompt_id`，轮询 `GET /history/{prompt_id}`，再通过 `GET /view` 读取 PNG。重启后按原 ID 查历史结果。提交结果未知时需检查 ComfyUI 队列。取消桌面任务会停止本地等待，不会中断 ComfyUI 的共享队列。
+### 提交与恢复
+
+宿主优先使用带 `/api` 前缀的本机接口。仅在只读探测 `GET /api/system_stats` 返回 404 时使用旧版无前缀路径。上传和提交失败时不会切换路径重试。下文省略前缀。
+
+按 [ComfyUI 本机服务接口](https://docs.comfy.org/development/comfyui-server/comms_routes)，通过 `GET /system_stats` 和 `GET /object_info/CheckpointLoaderSimple` 检测连接并列出模型。生成时通过 `POST /prompt` 提交工作流并记录 `prompt_id`，轮询 `GET /history/{prompt_id}`，再通过 `GET /view` 读取并验证所选节点的输出文件。重启后按原 ID 查历史结果。提交结果未知时需检查 ComfyUI 队列。取消桌面任务会停止本地等待，不会中断 ComfyUI 的共享队列。
 
 ## 2026-12-26 模型目录增量
 

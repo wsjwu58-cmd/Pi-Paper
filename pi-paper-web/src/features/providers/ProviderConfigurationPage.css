@@ -1092,3 +1092,61 @@ html[data-theme='dark'] .provider-config-page .provider-config-result {
     grid-column: 1 / -1;
   }
 }
+
+.comfy-switch {
+  display: flex;
+  padding: 4px;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  border-radius: 12px;
+}
+.comfy-switch button {
+  flex: 1;
+  padding: 9px 12px;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--provider-muted, #52617a);
+}
+.comfy-switch button[aria-pressed="true"] {
+  background: #fff;
+  box-shadow: 0 1px 5px #14213a16;
+  color: #14213a;
+}
+html[data-theme="dark"] .comfy-switch button[aria-pressed="true"] { background: #3b4350; color: #fff; }
+.comfy-library {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 13px;
+  padding: 20px 0;
+  font-size: 14px;
+}
+.comfy-library p, .comfy-library small {
+  color: var(--provider-muted, #586982);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.comfy-library textarea, .comfy-row select, .comfy-library button, .comfy-fields {
+  border: 1px solid var(--provider-border, #d8e0eb);
+  border-radius: 10px;
+  color: inherit;
+}
+.comfy-row { display: flex; gap: 12px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--provider-border, #e5ebf2); }
+.comfy-row select, .comfy-library button { display: inline-flex; align-items: center; gap: 6px; padding: 8px 11px; font-weight: 550; }
+.comfy-library button:hover { background: color-mix(in srgb, currentColor 6%, transparent); }
+.comfy-library textarea {
+  width: 100%;
+  min-height: 128px;
+  resize: vertical;
+  padding: 12px;
+  background: color-mix(in srgb, currentColor 3%, transparent);
+  font: 13px/1.5 ui-monospace, monospace;
+}
+.comfy-library summary { font-weight: 600; cursor: pointer; }
+.comfy-fields { padding: 12px; }
+.comfy-fields p { margin: 6px 0; }
+.comfy-fields > div { max-height: 185px; overflow: auto; }
+.comfy-fields label { padding: 5px 0; display: flex; align-items: center; gap: 9px; font-size: 13px; }
+.comfy-library input[type="checkbox"] { width: 16px; height: 16px; accent-color: #4776c9; }
+.comfy-library .comfy-warning { color: #b6333e; }
+html[data-theme="dark"] .provider-config-page .comfy-library .comfy-warning { color: #ff9a9e; }

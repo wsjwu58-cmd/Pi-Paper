@@ -41,6 +41,18 @@ export type HostModelBinding = {
 	fields: string[];
 	supportsGenerateAudio: boolean;
 	supportsInlineAudio: boolean;
+	comfyWorkflow?: {
+		promptField: string;
+		inputs: { id: string; kind: "image" | "audio" | "video"; index: number; label: string }[];
+		fields: {
+			id: string;
+			label: string;
+			kind: "integer" | "number" | "text" | "boolean" | "select";
+			min?: number;
+			max?: number;
+			choices?: (string | number)[];
+		}[];
+	};
 };
 export type HostGenerationTask = {
 	taskId: string;

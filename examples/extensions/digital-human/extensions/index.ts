@@ -7,13 +7,13 @@ import { Type } from 'typebox'
 import { Value } from 'typebox/value'
 
 const schema = Type.Object({
-  engine: Type.Enum(['host-video', 'local-musetalk', 'local-liveportrait', 'local-comfyui'], {
-    title: '驱动引擎（host-video 使用已配置模型）', default: 'local-musetalk',
+  engine: Type.Enum(['host-video', 'comfyui-workflow', 'local-musetalk', 'local-liveportrait', 'local-comfyui'], {
+    title: '驱动引擎（comfyui-workflow 使用已导入工作流）', default: 'local-musetalk',
   }),
   script: Type.Optional(Type.String({ default: '', title: '口播文案（连接的台词优先）' })),
   ratio: Type.Optional(Type.Enum(['9:16', '16:9', '1:1'], { default: '9:16', title: '画幅' })),
   avatarId: Type.Optional(Type.String({ default: '', title: '已授权数字人 ID（专用云服务）' })),
-  consentConfirmed: Type.Optional(Type.Boolean({ default: false, title: '已获肖像和声音授权，允许向所选云服务发送' })),
+  consentConfirmed: Type.Optional(Type.Boolean({ default: false, title: '已获肖像和声音授权，使用云服务时允许发送素材' })),
   endpointUrl: Type.String({ default: 'http://127.0.0.1:7860', title: '本地引擎地址' }),
   voiceId: Type.String({ default: 'zh-warm-female', title: '自动配音音色' }),
   motionScale: Type.Number({ minimum: 0.5, maximum: 1.5, default: 1.0, title: '神态动作幅度' }),
@@ -82,12 +82,34 @@ export default defineExtension(vp => {
     async execute({ inputs, params, signal, media, ui }): Promise<JsonValue> {
       const { avatar, audio, script } = inputs as { avatar?: MediaInput, audio?: MediaInput, script?: { text: string } }
       const text = script?.text?.trim() || String(params.script ?? '').trim()
+      if (params.engine === 'comfyui-workflow') {
+        if (!params.consentConfirmed) throw new Error('请先确认肖像和声音授权。')
+        if (!avatar?.url || !audio?.url) throw new Error('请连接已授权的人物形象图和驱动配音。')
+        const { bindings } = await media.listModels('video')
+        const workflows = bindings.filter(model => {
+          const mapping = model.comfyWorkflow
+          return model.providerType === 'local' && model.providerId === 'comfyui' && mapping
+            && mapping.inputs.length === 2 && mapping.inputs.some(i => i.kind === 'image')
+            && mapping.inputs.some(i => i.kind === 'audio') && (!mapping.promptField || !!text)
+        })
+        if (!workflows.length) throw new Error('请在 API 配置中启用需要一张图片和一段音频的 ComfyUI 视频工作流。若已映射提示词，请同时提供台词。')
+        const index = workflows.length === 1 ? 0 : await ui.select('选择本机口型同步工作流',
+          workflows.map((model, value) => ({ label: model.displayName, value })))
+        if (typeof index !== 'number' || !workflows[index]) throw new Error('已取消选择。')
+        const selected = workflows[index]
+        const task = await media.submitHostGeneration({ providerType: 'local', providerId: 'comfyui',
+          modelId: selected.id, modality: 'video', prompt: selected.comfyWorkflow?.promptField ? text : '',
+          parameters: { referenceImages: [avatar.url], referenceAudios: [audio.url] } })
+        const result = await media.waitForTask(task.taskId)
+        if (result.status !== 'succeeded' || !result.outputFilePath) throw new Error(result.errorMessage || '本机工作流未完成。')
+        return { outputFilePath: result.outputFilePath, summary: '本机视频 · ' + selected.displayName }
+      }
       if (params.engine === 'host-video') {
         if (!params.consentConfirmed) throw new Error('请先确认肖像和声音授权。')
         if (!text && !audio) throw new Error('请连接配音或填写口播文案。')
         const ratio = String(params.ratio || '9:16')
         const { bindings } = await media.listModels('video')
-        const models = bindings.filter(m => (avatar ? m.inputModes.includes('image') : m.fields.includes('avatarId'))
+        const models = bindings.filter(m => !m.comfyWorkflow && (avatar ? m.inputModes.includes('image') : m.fields.includes('avatarId'))
           && (!audio || (m.inputModes.includes('audio') && m.supportsInlineAudio))
           && (!m.ratios.length || m.ratios.includes(ratio)))
         if (!models.length && audio) throw new Error('未找到同时支持当前画幅、人物输入和本地配音的视频模型。请检查 API 配置或使用本地引擎。')

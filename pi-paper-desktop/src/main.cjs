@@ -141,7 +141,7 @@ const developmentUrl = process.env.VITE_DEV_SERVER_URL
 
 function supportsInlineAudio(model) {
   if (!model?.inputModes?.includes('audio')) return false
-  if (model.route === 'extension-cloud') return true
+  if (model.route === 'extension-cloud' || model.providerId === comfyui.PROVIDER_ID) return true
   if (model.providerId === 'elevenlabs' && model.operation === 'voice-change') return true
   const { SEEDANCE_20_MODELS } = require(path.join(desktopRoot, 'dist', 'pi-official-media.cjs'))
   return SEEDANCE_20_MODELS[model.apiModelId]?.providerId === model.providerId
@@ -159,6 +159,7 @@ async function discoverDesktopModelBindings(query, includeCapabilities = false) 
       binding.supportsInlineAudio = supportsInlineAudio(model)
       binding.ratios = model?.constraints?.acceptedAspectRatios ?? []
       binding.fields = model?.constraints?.cloudFields ?? []
+      if (model?.constraints?.comfyWorkflow) binding.comfyWorkflow = model.constraints.comfyWorkflow
     }
   }
   return result
@@ -212,6 +213,10 @@ async function getUnifiedAgentModelDirectory(registrySnapshot) {
     toolCalling: model.modelType === 'text' && model.providerId === AGNES_PROVIDER_ID,
   })), ...registry.models.map((m) => ({
     ...m, name: m.id, displayName: m.displayName || m.name || m.id,
+    ...(m.constraints?.comfyWorkflow ? { constraints: { ...m.constraints, comfyWorkflow: {
+      ...m.constraints.comfyWorkflow, fields: m.constraints.comfyWorkflow.fields.map(({ id, label, kind, min, max, choices }) =>
+        ({ id, label, kind, min, max, ...(choices ? { choices: choices.slice(0, 64) } : {}) })),
+    } } } : {}),
     modalities: [m.modelType], toolCalling: m.toolCalling === true,
     streaming: m.streaming === true, cancellation: false,
   }))]
@@ -766,7 +771,7 @@ async function createAgentWorker() {
           || typeof input.providerId !== 'string' || !input.providerId
           || typeof input.modelId !== 'string' || !input.modelId
           || typeof input.idempotencyKey !== 'string' || input.idempotencyKey.length < 1 || input.idempotencyKey.length > 255
-          || typeof input.prompt !== 'string' || (!['compose', 'audio'].includes(input.modality) && !input.prompt.trim()) || input.prompt.length > 200_000
+          || typeof input.prompt !== 'string' || (!['compose', 'audio'].includes(input.modality) && !isWorkflowRequest(input) && !input.prompt.trim()) || input.prompt.length > 200_000
           || !input.parameters || typeof input.parameters !== 'object' || Array.isArray(input.parameters)) {
           throw new Error('AGENT_GENERATION_INPUT_INVALID')
         }
@@ -783,11 +788,11 @@ async function createAgentWorker() {
           entry.enabled === true && entry.name === input.modelId && entry.modelType === input.modality
           && entry.providerType === input.providerType && entry.providerId === input.providerId)
         if (!model) throw new Error('AGENT_GENERATION_MODEL_UNAVAILABLE')
-        if (!input.prompt.trim() && input.modality !== 'compose' && model.operation !== 'voice-change') {
+        if (!input.prompt.trim() && input.modality !== 'compose' && !isWorkflowRequest(input) && model.operation !== 'voice-change') {
           throw new Error('AGENT_GENERATION_INPUT_INVALID')
         }
         if (input.providerType === 'local' && !['text', 'audio', 'compose'].includes(input.modality)
-          && !(input.modality === 'image' && input.providerId === comfyui.PROVIDER_ID)) {
+          && input.providerId !== comfyui.PROVIDER_ID) {
           throw new Error(input.providerType === 'cloud' ? 'CLOUD_CREDENTIAL_MISSING' : 'UNSUPPORTED_MODALITY')
         }
         if (mcpCommandId !== undefined) await reauthorizeMcp()
@@ -1051,9 +1056,25 @@ async function drainTaskQueue(projectId) {
         workerParameters = { ...parameters, sourcePath }
       } else if (task.providerType === 'local' && task.providerId === comfyui.PROVIDER_ID) {
         const config = comfyui.readConfig(await readDesktopSettings())
-        if (!config.checkpoint || config.revision !== parameters.comfyuiRevision || task.modelId !== comfyui.MODEL_ID
-          || task.modality !== 'image') throw codedError('LOCAL_MODEL_CONFIGURATION_CHANGED', 'ComfyUI 配置已更改，请重新创建任务。')
-        model = { providerId: comfyui.PROVIDER_ID, modelId: comfyui.MODEL_ID, endpoint: config.endpoint, checkpointName: config.checkpoint }
+        const workflow = config.workflows.find(w => w.id === task.modelId && w.modality === task.modality)
+        const checkpointChanged = parameters.comfyuiCheckpoint
+          ? comfyui.checkpointFingerprint(config) !== parameters.comfyuiCheckpoint
+          : config.revision !== parameters.comfyuiRevision
+        if (!workflow && (!config.checkpoint || checkpointChanged
+          || task.modelId !== comfyui.MODEL_ID || task.modality !== 'image')) {
+          throw codedError('LOCAL_MODEL_CONFIGURATION_CHANGED', 'ComfyUI 配置已更改，请重新创建任务。')
+        }
+        model = { providerId: comfyui.PROVIDER_ID, modelId: task.modelId, endpoint: config.endpoint,
+          ...(workflow ? { workflow } : { checkpointName: config.checkpoint }) }
+        if (workflow?.inputs.length && !providerCheckpoint?.remoteTaskId) {
+          const projectDirectory = activeProjectDirectory
+          await assertActiveAssetProject(projectId)
+          inputPaths = await Promise.all(workflow.inputs.map(({ kind, index }) =>
+            resolveLocalMediaOperationSource(parameters[comfyui.references[kind]][index], {
+              localCore, projectId, projectDirectory, modality: kind,
+            })))
+          if (activeProjectDirectory !== projectDirectory) throw codedError('TASK_PROJECT_CONTEXT_CHANGED')
+        }
       } else if (task.providerType === 'local' && task.modality === 'audio') {
         if (task.providerId !== SAPI_PROVIDER_ID || task.modelId !== SAPI_MODEL_ID) {
           throw codedError('MODEL_UNAVAILABLE')
@@ -1166,6 +1187,7 @@ async function drainTaskQueue(projectId) {
         apiKey: model.apiKey,
         remoteTaskId: providerCheckpoint?.remoteTaskId,
         ...(model.checkpointName ? { checkpointName: model.checkpointName } : {}),
+        ...(model.workflow ? { workflow: model.workflow } : {}),
         ...(model.cloudService ? { cloudService: model.cloudService } : {}),
         ...(model.officialPi ? { apiModelId: model.apiModelId, credentials: model.credentials, timeoutMs: model.timeoutMs,
           operation: model.model.operation, pluginKey: model.model.pluginKey,
@@ -1539,13 +1561,11 @@ async function clearLocalTextModelConfig() {
 
 async function saveComfyUI(input) {
   if (!input || !Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 0
-    || Object.keys(input).some(key => !['expectedRevision', 'endpoint', 'checkpoint'].includes(key))) throw codedError('INVALID_INPUT')
-  let config
-  if (input.checkpoint !== null) {
-    const { endpoint, checkpoints } = await comfyui.probe(input.endpoint)
-    if (!checkpoints.includes(input.checkpoint)) throw codedError('COMFYUI_CHECKPOINT', '请重新检测并选择可用的模型。')
-    config = { endpoint, checkpoint: input.checkpoint }
-  }
+    || Object.keys(input).some(key => !['expectedRevision', 'endpoint', 'checkpoint', 'workflow', 'removeWorkflowId'].includes(key))
+    || ['workflow', 'checkpoint', 'removeWorkflowId'].filter(key => Object.hasOwn(input, key)).length !== 1) throw codedError('INVALID_INPUT')
+  const current = comfyui.readConfig(await readDesktopSettings())
+  if (current.revision !== input.expectedRevision) throw codedError('PROVIDER_REVISION_CONFLICT', '配置版本已变化，请刷新后重试。')
+  const config = await comfyui.changeConfig(current, input)
   const revision = await updateLocalSettings(settings => {
     if (comfyui.readConfig(settings).revision !== input.expectedRevision) throw codedError('PROVIDER_REVISION_CONFLICT', '配置版本已变化，请刷新后重试。')
     if (config) settings.comfyui = config
@@ -1792,7 +1812,7 @@ async function createGenerationTaskInStore(input, { assertAuthorized } = {}) {
     || typeof input.projectId !== 'string' || typeof input.canvasId !== 'string'
     || !Number.isSafeInteger(input.canvasVersion) || input.canvasVersion < 0
     || typeof input.nodeId !== 'string' || !input.nodeId
-    || typeof input.prompt !== 'string' || (input.modality !== 'audio' && input.prompt.trim().length === 0)
+    || typeof input.prompt !== 'string' || (input.modality !== 'audio' && input.prompt.trim().length === 0 && !isWorkflowRequest(input))
     || input.prompt.length > 200_000 || typeof input.idempotencyKey !== 'string'
     || input.idempotencyKey.length < 1 || input.idempotencyKey.length > 255
     || !modalities.includes(input.modality)
@@ -1829,9 +1849,9 @@ async function createGenerationTaskInStore(input, { assertAuthorized } = {}) {
         throw codedError('MODEL_UNAVAILABLE')
       }
     }
-    if (input.modality === 'image' && input.providerId === comfyui.PROVIDER_ID) {
+    if (input.providerId === comfyui.PROVIDER_ID) {
       providerId = comfyui.PROVIDER_ID
-      modelId = comfyui.MODEL_ID
+      modelId = isWorkflowRequest(input) ? input.modelId : comfyui.MODEL_ID
       assertLocalBinding(providerId, modelId)
       const parameters = comfyui.snapshotParameters(input, comfyui.readConfig(await readDesktopSettings()))
       input = { ...input, prompt: parameters.prompt, parameters }
@@ -1932,6 +1952,10 @@ async function createGenerationTaskInStore(input, { assertAuthorized } = {}) {
     idempotencyKey: input.idempotencyKey,
     parameters,
   })
+}
+
+function isWorkflowRequest(input) {
+  return input.providerType === 'local' && input.providerId === comfyui.PROVIDER_ID && comfyui.isWorkflowId(input.modelId)
 }
 
 function dramaRenderBatchScope(input, label) {
@@ -3200,6 +3224,10 @@ function registerProjectIpc() {
   ipcMain.handle('desktop:model:probe-comfyui', (event, endpoint) => {
     assertTrustedSender(event)
     return comfyui.probe(endpoint)
+  })
+  ipcMain.handle('desktop:model:inspect-comfyui-workflow', (event, input) => {
+    assertTrustedSender(event)
+    return comfyui.inspectWorkflow(input)
   })
   ipcMain.handle('desktop:model:save-comfyui', (event, input) => {
     assertTrustedSender(event)

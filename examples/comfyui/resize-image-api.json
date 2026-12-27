@@ -1,0 +1,14 @@
+{
+  "1": {
+    "class_type": "LoadImage",
+    "inputs": { "image": "input.png" }
+  },
+  "2": {
+    "class_type": "ImageScale",
+    "inputs": { "image": ["1", 0], "upscale_method": "lanczos", "width": 1024, "height": 1024, "crop": "center" }
+  },
+  "3": {
+    "class_type": "SaveImage",
+    "inputs": { "images": ["2", 0], "filename_prefix": "ComfyUI" }
+  }
+}

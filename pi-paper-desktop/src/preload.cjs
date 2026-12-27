@@ -166,6 +166,7 @@ contextBridge.exposeInMainWorld('vibepaperDesktop', {
   getAgnesModels: () => ipcRenderer.invoke('desktop:model:get-agnes'),
   getProviderConfiguration: () => ipcRenderer.invoke('desktop:model:providers:get'),
   probeComfyUI: (endpoint) => ipcRenderer.invoke('desktop:model:probe-comfyui', endpoint),
+  inspectComfyUIWorkflow: input => ipcRenderer.invoke('desktop:model:inspect-comfyui-workflow', input),
   saveComfyUI: (input) => ipcRenderer.invoke('desktop:model:save-comfyui', input),
   saveProviderConfiguration: (input) => ipcRenderer.invoke('desktop:model:providers:save', input),
   clearProviderConfiguration: (providerId, expectedRevision) => ipcRenderer.invoke('desktop:model:providers:clear', providerId, expectedRevision),

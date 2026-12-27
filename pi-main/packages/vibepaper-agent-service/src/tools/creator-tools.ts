@@ -45,6 +45,21 @@ return { outputFilePath: done.outputFilePath, summary: model.displayName };
 \`\`\`
 自动绑定执行节点，宿主确认后才提交。getTask(taskId) 单次读取同一结构，媒体含 mimeType，文本含 outputText；超时先查原任务，不能重复提交。
 
+### 本机 ComfyUI 工作流
+只调用用户在「API 配置 → ComfyUI → API 工作流」检查、信任并启用的本机绑定。ctx.media.listModels(modality) 中选择 providerType 为 local、providerId 为 comfyui 且带 comfyWorkflow 的条目。按 inputs 的 kind 和从零开始的 index 组合当前项目的素材 URL。promptField 为空时传空字符串。只在 workflowParameters 中传 fields 声明的参数 ID 和对应标量，未传的参数沿用导入值。不要直接访问服务、提交图、传路径或代替用户信任。
+例如已选中需要一张图和一段音频的口型同步工作流时，在节点的 execute 内使用
+\`\`\`ts
+const { bindings } = await ctx.media.listModels("video");
+const model = bindings.find(m => m.id === ctx.params.modelId && m.providerId === "comfyui" && m.comfyWorkflow);
+if (!model) throw new Error("请先在 API 配置中启用对应的 ComfyUI 视频工作流。");
+const task = await ctx.media.submitHostGeneration({ providerType: "local", providerId: "comfyui",
+  modelId: model.id, modality: "video", prompt: model.comfyWorkflow.promptField ? ctx.params.script : "",
+  parameters: { referenceImages: [ctx.inputs.avatar.url], referenceAudios: [ctx.inputs.audio.url], workflowParameters: {} } });
+const done = await ctx.media.waitForTask(task.taskId);
+if (done.status !== "succeeded" || !done.outputFilePath) throw new Error(done.errorMessage || done.status);
+return { outputFilePath: done.outputFilePath, summary: model.displayName };
+\`\`\`
+
 ### 依据已核实的厂商文档注册项目云服务
 vp.registerCloudProvider({ id:"avatar", title:"厂商数字人", origin:"https://api.example.com", auth:"x-api-key", modality:"video", model:"avatar",
   path:"/v1/videos", body:{ text:"$prompt", avatar_id:"$field.avatarId", voice_id:"$field.voiceId" },
@@ -139,9 +154,10 @@ export default defineExtension((vp) => {
 `;
 
 export const CREATOR_STANDARD_GUIDANCE =
-	"若用户要求编写或改造可执行节点、接通生成服务，提示切到左下角「创造」模式，内置扩展 SDK 可直接编写并应用插件。不要索要插件开发文档或 API Key。";
+	"已启用的 ComfyUI 工作流可按模型目录的 constraints.comfyWorkflow 直接使用。按素材顺序传 referenceImages、referenceVideos、referenceAudios，以 workflowParameters 传开放参数。未启用时引导用户在 API 配置的 ComfyUI 下导入并信任 API 工作流。若用户要求编写或改造可执行节点、接通新生成服务，提示切到左下角「创造」模式，内置扩展 SDK 可直接编写并应用插件。不要索要插件开发文档或 API Key。";
 
 export const CREATOR_EXTENSION_GUIDANCE = `简单模板、预设、静态提示词节点使用声明式市场包，遵循下方草稿流程。
+使用已启用的本机 ComfyUI 工作流时直接按模型目录 constraints.comfyWorkflow 映射素材和 workflowParameters。需要编写代码节点时通过 ctx.media 调用宿主绑定。数字人示例的 engine="comfyui-workflow" 只选择已启用的本地视频工作流。不要把普通视频工作流当作口型同步模型，不要自动信任图或绕过宿主向队列提交请求。
 用户需要执行或接通服务时必须用 creator_extension_write 和 registerNodeType，禁止用静态 node_definition、仅参数校验、占位提示词冒充实现。选中旧节点时读取详情，用 placeNode.sourceNodeId 新建可执行节点并迁移兼容输入和字段，保留原件。如果用户要求替换或迁移连线，用 placeNode.moveOutputs=true 将兼容下游连线改接新节点。数字人可直接使用 example="digital-human"、relativePath="digital-human-host.ts"、placeNode={nodeTypeId:"digital-human",values:{engine:"host-video"}}。不要代替用户确认肖像或声音授权。
 先读 creator_extension_sdk。ctx.media.listModels("video") 查可用绑定，按能力传 firstFrameUrl 或 referenceImages，以及 referenceAudios、ratio、generate_audio。submitHostGeneration 审批后 waitForTask 取成片。普通视频不保证口型同步。缺少服务时按已核实的接口文档用 registerCloudProvider 注册，由用户在 API 配置页填写 Key，绝不在聊天或源码中索取或保存密钥。分别报告加载、放置、配置和实际生成结果。
 数字人、脚本拆分等可编程节点、自定义 Agent 工具、钩子、本地 FFmpeg/ComfyUI 处理器、导出器、媒体提供方使用 Pi 代码扩展。

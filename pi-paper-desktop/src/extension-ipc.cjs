@@ -160,6 +160,7 @@ function createExtensionRpc({ core, activeDirectory, send, approve, submit, list
             const { id, displayName, providerId, providerName, providerType, inputModes, supportedResolutions } = model
             bindings.push({ id, displayName, providerId, providerName, providerType, modality, inputModes, supportedResolutions,
               supportsInlineAudio: model.supportsInlineAudio === true,
+              ...(model.comfyWorkflow ? { comfyWorkflow: model.comfyWorkflow } : {}),
               supportsGenerateAudio: model.supportsGenerateAudio === true, ratios: model.ratios ?? [], fields: model.fields ?? [] })
           }
         }

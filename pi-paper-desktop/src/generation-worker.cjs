@@ -734,13 +734,15 @@ function buildAgnesImageRequest(job) {
   }
 }
 
+async function runComfyTask(job, dependencies = {}) {
+  assertTaskOutputTarget(job)
+  const { bytes, extension } = await comfyui.generate(job, dependencies.checkpoint, dependencies.signal)
+  if (!hasMediaSignature(extension, bytes)) throw new WorkerFailure('COMFYUI_OUTPUT', 'ComfyUI 返回的媒体文件格式无效。')
+  return { outputPath: await writeOutput(job.outputDirectory, job.taskId, 'result.' + extension, bytes) }
+}
+
 async function runImageTask(job, dependencies = {}) {
-  if (job?.providerType === 'local' && job.providerId === comfyui.PROVIDER_ID) {
-    assertTaskOutputTarget(job)
-    const image = await comfyui.generate(job, dependencies.checkpoint, dependencies.signal)
-    if (!hasMediaSignature('png', image)) throw new WorkerFailure('COMFYUI_OUTPUT', 'ComfyUI 未返回有效的 PNG 图片。')
-    return { outputPath: await writeOutput(job.outputDirectory, job.taskId, 'result.png', image) }
-  }
+  if (job?.providerType === 'local' && job.providerId === comfyui.PROVIDER_ID) return runComfyTask(job, dependencies)
   assertAgnesJob(job, 'image')
   assertTaskOutputTarget(job)
   const checkpoint = dependencies.checkpoint || (async () => {
@@ -1408,6 +1410,8 @@ if (parentPort) parentPort.on('message', async (event) => {
     const checkpoint = (value) => checkpointToMain(request.id, value)
     const result = request.method === 'generate:official' ? await runOfficialTask(request.payload, { checkpoint: (value) => checkpointToMain(request.id, value) })
       : request.method === 'generate:text' ? await runTextTask(request.payload)
+      : ['generate:video', 'generate:audio'].includes(request.method) && request.payload?.providerId === comfyui.PROVIDER_ID
+        ? await runComfyTask(request.payload, { checkpoint })
       : request.method === 'generate:image' ? await runImageTask(request.payload, { checkpoint })
           : request.method === 'generate:audio' ? await runAudioTask(request.payload)
           : request.method === 'generate:video' ? request.payload?.providerId === ARK_PROVIDER_ID
@@ -1459,6 +1463,7 @@ module.exports = {
   postJson,
   providerErrorDetail,
   runImageTask,
+  runComfyTask,
   runOfficialTask,
   runArkVideoTask,
   runVideoTask,

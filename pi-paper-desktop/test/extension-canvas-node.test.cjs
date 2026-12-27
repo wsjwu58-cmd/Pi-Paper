@@ -394,3 +394,76 @@ test('generation approval is pinned to the executing node and its original canva
   await assert.rejects(rpc.approveHostGeneration({ ...ctx, args: [input], expectedVersion: 2 }), /CANVAS_VERSION_CONFLICT/)
   assert.equal(approvals, 0)
 })
+
+test('digital human selects only a compatible imported ComfyUI workflow and submits both project inputs after approval', async t => {
+  const { mp4, png, wav } = require('../scripts/smoke-pi-extensions.cjs')
+  const comfy = require('../src/comfyui.cjs')
+  const { runComfyTask } = require('../src/generation-worker.cjs')
+  const { resolveLocalMediaOperationSource } = require('../src/media-postprocess.cjs')
+  const server = await require('./fixtures/comfyui-server.cjs').serveComfyFixture()
+  t.after(server.close)
+  Object.assign(server, { outputId: '9', extension: 'mp4', bytes: mp4 })
+  const graph = {
+    1: { class_type: 'LoadImage', inputs: { image: 'still.png' } },
+    2: { class_type: 'LoadAudio', inputs: { audio: 'voice.wav' } },
+    3: { class_type: 'Portrait', inputs: { image: ['1', 0], audio: ['2', 0], prompt: '', strength: 1, animate: true } },
+    9: { class_type: 'SaveVideo', inputs: { video: ['3', 0], filename_prefix: 'result' } },
+  }
+  const saved = await comfy.changeConfig(comfy.readConfig({}), { endpoint: server.endpoint, workflow: {
+    trusted: true, name: 'Local portrait', source: JSON.stringify(graph), promptField: '',
+  } })
+  const config = comfy.readConfig({ comfyui: saved, comfyuiRevision: 1 })
+  const [workflow] = config.workflows
+  const code = await fs.readFile(path.resolve(__dirname, '../../examples/extensions/digital-human/extensions/index.ts'), 'utf8')
+  let approved = false
+  const { root, store, scope, invoke, loaded, directory, core } = await fixture(t, {
+    listModels: async () => ({ bindings: [
+      { available: true, providerType: 'cloud', id: 'unrelated', inputModes: ['image', 'audio'] },
+      { available: true, providerType: 'local', id: workflow.id, providerId: 'comfyui', displayName: workflow.name,
+        inputModes: ['image', 'audio'], comfyWorkflow: { inputs: workflow.inputs, promptField: '', fields: [] } },
+    ] }),
+    approve: async (_ext, input) => {
+      assert.equal(input.modelId, workflow.id)
+      assert.equal(input.prompt, '')
+      return approved ? { ...input, idempotencyKey: 'approved-comfy' } : null
+    },
+    submit: async input => {
+      const parameters = comfy.snapshotParameters(input, config)
+      const task = await store.createTask({ ...input, parameters })
+      const { outputDirectory } = await store.claimNextTask(scope.projectId)
+      const inputPaths = await Promise.all(workflow.inputs.map(({ kind, index }) =>
+        resolveLocalMediaOperationSource(parameters[comfy.references[kind]][index], {
+          localCore: core, projectDirectory: directory, projectId: scope.projectId, modality: kind,
+        })))
+      const result = await runComfyTask({ ...input, taskId: task.taskId, parameters, endpoint: server.endpoint,
+        inputPaths, workflow, outputDirectory }, { checkpoint: cp => store.recordProviderCheckpoint(scope.projectId, task.taskId, cp) })
+      await store.recordTaskSucceeded(scope.projectId, task.taskId, result.outputPath)
+      return task
+    },
+  }, code)
+  const customNode = instance(loaded.contributions.nodeTypes[0])
+  customNode.values = { engine: 'comfyui-workflow', consentConfirmed: true, endpointUrl: 'http://127.0.0.1:7860', voiceId: 'demo', motionScale: 1 }
+  const target = await store.createNode({ ...scope, expectedVersion: 0, idempotencyKey: 'video', type: 'video', params: { customNode } })
+  const nodeId = target.node.id
+  let version = target.version
+  for (const [type, targetPort, name, bytes] of [['image', 'avatar', 'avatar.png', png], ['audio', 'audio', 'voice.wav', wav]]) {
+    const file = path.join(root, name)
+    await fs.writeFile(file, bytes)
+    const { assetId } = await store.importAsset(file, scope.projectId, type)
+    const source = await store.createNode({ ...scope, expectedVersion: version, idempotencyKey: name, type, params: { assetId } })
+    const link = await store.connectEdge({ ...scope, expectedVersion: source.version, idempotencyKey: targetPort,
+      sourceNodeId: source.node.id, targetNodeId: nodeId, targetPort })
+    version = link.version
+  }
+  const run = () => invoke('execute-node', { ...scope, nodeId, expectedVersion: version })
+  await assert.rejects(run(), /approval required/)
+  assert.equal(server.uploads.length, 0)
+  approved = true
+  const result = await run()
+  assert.equal(server.uploads.length, 2)
+  assert.equal(server.submissions.length, 1)
+  const fallback = result.node.data.params.customNode.fallbackSnapshot
+  assert.match(fallback.summary, /Local portrait/)
+  const asset = await store.resolveAsset(fallback.outputAssetId)
+  assert.deepEqual(await fs.readFile(asset.filePath), mp4)
+})

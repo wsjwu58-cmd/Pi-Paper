@@ -285,7 +285,11 @@ export class DesktopLocalToolGateway implements ReadToolsGateway, CanvasCommandG
 					)) ?? input.modelParams)
 				: input.modelParams;
 		const prompt = stringValue(modelParams.prompt)?.trim() ?? "";
-		if (modality !== "compose" && !prompt) {
+		const mediaOnlyWorkflow =
+			providerType === "local" &&
+			providerId === "comfyui" &&
+			recordValue(recordValue(model.constraints).comfyWorkflow).promptField === "";
+		if (modality !== "compose" && !prompt && !mediaOnlyWorkflow) {
 			throw new ToolGatewayError("INVALID_INPUT", "模型、生成类型或提示词无效", {}, 400);
 		}
 		const parameters = Object.fromEntries(Object.entries(modelParams).filter(([key]) => key !== "prompt"));
@@ -848,6 +852,8 @@ function mapLocalErrorCode(error: unknown): string {
 		"LOCAL_MODEL_CONFIGURATION_MISSING",
 		"LOCAL_MODEL_CONFIGURATION_CHANGED",
 		"LOCAL_MEDIA_SOURCE_INVALID",
+		"COMFYUI_INPUT",
+		"COMFYUI_DISABLED",
 		"UNSUPPORTED_MODALITY",
 		"CLOUD_CREDENTIAL_MISSING",
 		"CLOUD_MODEL_CONFIGURATION_INVALID",
@@ -890,6 +896,8 @@ function mapLocalErrorCode(error: unknown): string {
 }
 
 function safeLocalErrorMessage(code: string): string {
+	if (code === "COMFYUI_INPUT") return "请按照已启用的工作流检查素材类型、数量和开放参数。";
+	if (code === "COMFYUI_DISABLED") return "请在 API 配置中重新选择已启用的本机工作流。";
 	if (code === "VERSION_CONFLICT") return "画布已更新，请读取最新内容后重试";
 	if (code === "NOT_FOUND") return "请求的画布内容不存在";
 	if (code === "INVALID_INPUT") return "画布操作参数无效";

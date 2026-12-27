@@ -481,7 +481,7 @@ function ProviderNavItem({ provider, models, selected, onClick }: {
   const enabledCount = models.filter((model) =>
     model.providerId === provider.id && model.implemented && model.enabled,
   ).length
-  const serviceHint = provider.id === 'comfyui' ? uiText('本机文生图') : provider.id.startsWith('plugin-') ? uiText('项目扩展') : provider.id === 'volcengine'
+  const serviceHint = provider.id === 'comfyui' ? uiText('本机工作流') : provider.id.startsWith('plugin-') ? uiText('项目扩展') : provider.id === 'volcengine'
     ? uiText("文本 / 图片服务")
     : provider.id === 'volcengine-ark'
       ? uiText("Seedance 视频服务")

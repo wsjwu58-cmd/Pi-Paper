@@ -200,7 +200,7 @@ export function resolveModelBrand(model: Pick<ModelInfo, 'name' | 'provider' | '
   const display = (typeof model === 'string' ? '' : model.displayName || '').toLowerCase()
   const hay = `${provider} ${name} ${display}`
 
-  if (provider === 'comfyui' || name === 'comfyui' || name === 'local-comfyui-image') return 'comfyui'
+  if (provider === 'comfyui' || name === 'comfyui' || name.startsWith('local-comfyui-')) return 'comfyui'
   if (/agnes/.test(hay)) return 'agnes'
   if (/deepseek/.test(hay)) return 'deepseek'
   if (/qwen|tongyi|通义/.test(hay)) return 'qwen'

@@ -83,6 +83,12 @@ async function checkProgress() {
     driver.detach()
   }
 }
+async function capture(name) {
+  if (!output) return
+  await sleep(350)
+  const image = await window.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })
+  await fs.writeFile(path.join(output, name + '.png'), image.resize({ width: 1150 }).toPNG())
+}
 async function main() {
   if (output) await fs.mkdir(output, { recursive: true })
   const store = require(path.join(staged, 'src/project-store.cjs')).createLocalProjectStore()
@@ -125,6 +131,27 @@ async function main() {
     const image = await window.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })
     await fs.writeFile(path.join(output, 'comfyui.png'), image.resize({ width: 1050 }).toPNG())
   }
+  await click('#comfy-workflows')
+  const source = await fs.readFile(path.resolve(__dirname, '../../examples/comfyui/resize-image-api.json'), 'utf8')
+  await evaluate(`(() => {
+    const input = document.querySelector('.comfy-library input[type="file"]')
+    const dt = new DataTransfer()
+    dt.items.add(new File([${JSON.stringify(source)}], '图片缩放.json', {type: 'application/json'}))
+    input.files = dt.files
+    input.dispatchEvent(new Event('change', {bubbles:true}))
+  })()`)
+  await click('#comfy-action')
+  await until("document.querySelector('#comfy-trusted') && document.querySelector('#comfy-action').disabled")
+  await evaluate("document.querySelector('#comfy-trusted').scrollIntoView({block:'end'})")
+  await click('#comfy-trusted')
+  await capture('workflow-mapping')
+  await click('#comfy-action')
+  await until("document.querySelector('[data-workflow]')?.innerText.includes('图片缩放')")
+  const modelId = await evaluate("document.querySelector('[data-workflow]').dataset.workflow")
+  assert.equal(fixture.submissions.length, 0)
+  await click('.vp-theme-toggle')
+  await evaluate("document.querySelector('.provider-config-scroll-content').scrollTop = 0")
+  await capture('workflow-settings')
   await click('a[href="/marketplace"]')
   const back = "[...document.querySelectorAll('button')].find(b => b.innerText.includes('返回画布'))"
   await until('Boolean(' + back + ')')
@@ -137,7 +164,7 @@ async function main() {
   const picker = '.react-flow__node[data-id="first"] button[aria-expanded]:has([data-brand="comfyui"])'
   await checkComfyIcon(picker)
   await click(picker)
-  await checkComfyIcon('.vp-soft-popover[data-open="true"]', 2)
+  await checkComfyIcon('.vp-soft-popover[data-open="true"]', 3)
   await click('.vp-soft-popover[data-open="true"] button[title="ComfyUI"]')
   fixture.waiting = true
   await click('button[title="生成"]')
@@ -156,8 +183,43 @@ async function main() {
   await until(`window.vibepaperDesktop.loadCanvas(${projectId}, ${JSON.stringify(project.canvasId)})
     .then(c => JSON.stringify(c.nodes).includes(${JSON.stringify(task.taskId)}) && JSON.stringify(c.nodes).includes('succeeded'))`)
   await until("!document.querySelector('.vp-generation-progress')")
+  const asset = path.join(root, 'input.png')
+  await fs.writeFile(asset, fixture.png)
+  dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [asset] })
+  await click(picker)
+  await click('.vp-soft-popover[data-open="true"] button[title="图片缩放"]')
+  await click('[data-testid="comfy-parameters"] summary')
+  await click('[aria-label="添加参考媒体"]')
+  await until("document.querySelector('.react-flow__node img[src^=\"vibe://app/assets/\"]')")
+  await evaluate(`(() => {
+    const width = document.querySelector('[data-field="2.width"] input')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(width, '768')
+    width.dispatchEvent(new Event('input', {bubbles:true}))
+  })()`)
+  if (output) {
+    await evaluate(`(() => {
+      const controls = document.querySelector('[data-testid="comfy-parameters"]')
+      const rect = controls.getBoundingClientRect()
+      document.querySelector('.react-flow__pane').dispatchEvent(new WheelEvent('wheel', {
+        clientX: 180, clientY: 360, deltaY: (rect.top + rect.height / 2 - innerHeight / 2) * 2, bubbles: true, cancelable: true
+      }))
+    })()`)
+    await capture('workflow-node')
+  }
+  fixture.outputId = '3'
+  await click('button[title="生成"]')
+  await until(tasks + ".then(list => list.length === 2 && !['queued','running'].includes(list[0].status))")
+  const [second] = await evaluate(tasks)
+  assert.equal(second.status, 'succeeded', second.errorMessage || second.errorCode)
+  assert.equal(second.modelId, modelId)
+  assert.equal(fixture.uploads.length, 1)
+  assert.equal(fixture.submissions[1].prompt['2'].inputs.width, 768)
+  assert.equal(fixture.submissions[1].prompt['1'].inputs.image, fixture.uploads[0].name)
+  assert.deepEqual(await fs.readFile(path.join(directory, '.vibepaper', 'generated', second.taskId, 'result.png')), fixture.png)
+  await until(`window.vibepaperDesktop.loadCanvas(${projectId}, ${JSON.stringify(project.canvasId)})
+    .then(c => JSON.stringify(c.nodes).includes(${JSON.stringify(second.taskId)}) && JSON.stringify(c.nodes).includes('succeeded'))`)
   fixture.close()
-  console.log('PASS: bundled ComfyUI icon in settings and model picker, local detection, image node, isolated worker and project PNG')
+  console.log('PASS: ComfyUI built-in, import, workflow controls, project upload, worker, PNG and canvas persistence')
   app.quit()
 }
 main().catch(error => { console.error(error); app.exit(1) })

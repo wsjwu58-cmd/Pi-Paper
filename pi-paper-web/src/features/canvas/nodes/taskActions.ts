@@ -42,7 +42,9 @@ export async function submitNodeTask(
     const initialCanvas = useCanvasStore.getState().canvas
     if (!initialCanvas) throw new Error(uiText("画布尚未加载，无法创建本地任务。"))
     const initialNode = useCanvasStore.getState().nodes.find((item) => sid(item.id) === sid(nodeId))?.data.node
-    if (initialNode?.params.nodeDefinition || desktopOptions?.providerType === 'extension') {
+    const localWorkflow = desktopOptions?.providerType === 'local' && desktopOptions.providerId === 'comfyui'
+      && /^local-comfyui-[a-f0-9]{24}$/.test(modelType)
+    if (initialNode?.params.nodeDefinition || desktopOptions?.providerType === 'extension' || localWorkflow) {
       const { flushCanvasPersistence } = await import('../canvasPersistence')
       await flushCanvasPersistence(activeProject.projectId, sid(initialCanvas.canvas.id))
     }
@@ -53,7 +55,7 @@ export async function submitNodeTask(
     if (modality !== 'text' && modality !== 'image' && modality !== 'video' && modality !== 'audio') {
       throw new Error(uiText("此节点类型尚未接入桌面本地生成。"))
     }
-    if (modality === 'audio') {
+    if (modality === 'audio' && !localWorkflow) {
       if (desktopOptions?.providerType === 'local' && modelType === 'local-sapi-tts') {
         if (typeof bridge.getLocalAudioModel !== 'function') {
           throw new Error(uiText("桌面本地语音服务尚未接入。"))
@@ -85,7 +87,7 @@ export async function submitNodeTask(
               ? uiText("将输入视频缩放到指定分辨率")
               : ''
     const prompt = rawPrompt || imageOperationPrompt || localOperationPrompt
-    if (!prompt) throw new Error(uiText("请先填写生成提示词。"))
+    if (!prompt && !localWorkflow) throw new Error(uiText("请先填写生成提示词。"))
 
     const { prompt: _prompt, ...parameters } = modelParams
     const task = await bridge.createGenerationTask({

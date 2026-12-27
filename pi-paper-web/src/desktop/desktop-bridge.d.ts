@@ -152,6 +152,28 @@ export interface DesktopProviderCredentialField {
   secret: boolean
 }
 
+export type ComfyValue = number | string | boolean
+export interface ComfyField {
+  id: string
+  label: string
+  key: string
+  value: ComfyValue
+  kind: 'integer' | 'number' | 'boolean' | 'select' | 'text'
+  min?: number
+  max?: number
+  step?: number
+  choices?: (string | number)[]
+}
+export interface ComfyMapping {
+  promptField: string
+  fields: ComfyField[]
+  inputs: { id: string; label: string; kind: 'image' | 'video' | 'audio'; index: number }[]
+}
+export type ComfyInspection = {
+  outputId: string
+  outputs: { id: string; label: string; modality: 'image' | 'video' | 'audio' }[]
+} & ({ error: string } | (ComfyMapping & { nodeTypes: string[] }))
+
 export interface DesktopProvider {
   id: string
   name: string
@@ -171,6 +193,7 @@ export interface DesktopProvider {
   /** Public probe capability; contains no credentials. */
   connectionTest?: { kind: string }
   checkpoint?: string
+  workflows?: { id: string; name: string; modality: 'image' | 'video' | 'audio'; inputs: number; fields: number }[]
 }
 
 /** Public model metadata only; credential values are never returned here. */
@@ -1323,7 +1346,13 @@ export interface DesktopBridge {
   setAgentRole(projectId: string, sessionId: string, binding: DesktopAgentRoleBinding | null): Promise<{ binding: DesktopAgentRoleBinding | null }>
   getProviderConfiguration(): Promise<DesktopProviderConfiguration>
   probeComfyUI(endpoint: string): Promise<{ endpoint: string; checkpoints: string[] }>
-  saveComfyUI(input: { expectedRevision: number; endpoint?: string; checkpoint: string | null }): Promise<number>
+  inspectComfyUIWorkflow(input: { endpoint: string; source: string; outputId?: string }): Promise<ComfyInspection>
+  saveComfyUI(input: { expectedRevision: number } & (
+    { endpoint?: string; checkpoint: string | null }
+    | { removeWorkflowId: string }
+    | { endpoint: string; workflow: { name: string; source: string; outputId: string; promptField: string
+        exposedFields: string[]; inputOrder: Record<string, number>; trusted: boolean } }
+  )): Promise<number>
   saveProviderConfiguration(input: DesktopProviderConfigurationInput): Promise<DesktopProviderConfiguration>
   clearProviderConfiguration(providerId: string, expectedRevision: number): Promise<DesktopProviderConfiguration>
   testProviderConfiguration(input: DesktopProviderConfigurationInput): Promise<DesktopProviderTestResult>

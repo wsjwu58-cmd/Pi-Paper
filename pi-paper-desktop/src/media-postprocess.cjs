@@ -64,11 +64,11 @@ async function resolveLocalMediaOperationSource(value, options) {
     throw new MediaOperationFailure('LOCAL_MEDIA_SOURCE_INVALID', '本地媒体不存在或无法读取。')
   }
 
-  const expectedPrefix = options.modality === 'image' ? 'image/' : options.modality === 'video' ? 'video/' : ''
+  const expectedPrefix = ['image', 'video', 'audio'].includes(options.modality) ? options.modality + '/' : ''
   if (!expectedPrefix || typeof resolved?.mimeType !== 'string' || !resolved.mimeType.startsWith(expectedPrefix)) {
     throw new MediaOperationFailure('LOCAL_MEDIA_SOURCE_INVALID', options.modality === 'image'
       ? '图片操作需要图片素材或图片任务结果。'
-      : '视频操作需要视频素材或视频任务结果。')
+      : options.modality === 'audio' ? '音频操作需要音频素材或音频任务结果。' : '视频操作需要视频素材或视频任务结果。')
   }
   if (!Number.isSafeInteger(resolved.sizeBytes) || resolved.sizeBytes <= 0 || resolved.sizeBytes > MAX_MEDIA_INPUT_BYTES) {
     throw new MediaOperationFailure('LOCAL_MEDIA_SOURCE_INVALID', '本地媒体为空或超过 4 GiB 处理上限。')

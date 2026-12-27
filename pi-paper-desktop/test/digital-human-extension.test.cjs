@@ -17,10 +17,12 @@ test('Creator writes the Pi package, trust loads TypeScript, and invalid inputs 
       await assert.rejects(creator('ext_write', { relativePath: file, content: 'bad' }), /EXTENSION_PATH_INVALID/)
     }
     const { id, extensionId, schema } = definition
-    assert.deepEqual(schema.properties.engine.enum, ['host-video', 'local-musetalk', 'local-liveportrait', 'local-comfyui'])
+    assert.deepEqual(schema.properties.engine.enum, ['host-video', 'comfyui-workflow', 'local-musetalk', 'local-liveportrait', 'local-comfyui'])
     const params = Object.fromEntries(Object.entries(schema.properties).map(([key, field]) => [key, field.default]))
     const run = (inputs, patch) => manager.executeNode({ id, extensionId, inputs, params: { ...params, ...patch } })
     const avatar = { filePath: 'unreadable', mimeType: 'image/png' }
+    await assert.rejects(run({}, { engine: 'comfyui-workflow' }), /肖像和声音授权/)
+    await assert.rejects(run({}, { engine: 'comfyui-workflow', consentConfirmed: true }), /驱动配音/)
     await assert.rejects(run({}), /人物形象图/)
     await assert.rejects(run({ avatar }), /驱动配音或填写口播台词/)
     await assert.rejects(run({ avatar, script: { text: '  ' } }), /驱动配音或填写口播台词/)

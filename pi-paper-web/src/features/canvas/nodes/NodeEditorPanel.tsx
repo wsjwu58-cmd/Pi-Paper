@@ -20,6 +20,7 @@ import {
   Scan,
   Settings2,
   Type,
+  Workflow,
   X,
 } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
@@ -28,7 +29,8 @@ import { uploadAsset } from '@/lib/api'
 import { resolveMediaUrl, useAuthedMediaUrl } from '@/lib/media'
 import { sid } from '@/lib/ids'
 import type { GenerationTask, Id, ModelInfo, NodePayload } from '@/lib/types'
-import type { DesktopLocalAudioModel, DesktopProviderConfiguration } from '@/desktop/desktop-bridge'
+import { ComfyWorkflowFields } from './ComfyWorkflowFields'
+import type { ComfyMapping, ComfyValue, DesktopLocalAudioModel, DesktopProviderConfiguration } from '@/desktop/desktop-bridge'
 import { defaultDesktopModelId, desktopProviderNameMap, toAvailableDesktopModels, type DesktopModelInfo } from '@/desktop/providerModels'
 import { ModelPicker } from '@/components/ui/ModelPicker'
 import { useCanvasStore, type FlowNode } from '../canvasStore'
@@ -741,10 +743,11 @@ function PortalChoiceSelect<T extends string>({
   )
 }
 
-type DesktopAudioMode = 'speech' | 'music'
+type DesktopAudioMode = 'speech' | 'music' | 'workflow'
 type MusicLyricsMode = 'auto' | 'manual' | 'instrumental'
 
 function desktopAudioModeForModel(model?: DesktopModelInfo): DesktopAudioMode | undefined {
+  if (model?.providerId === 'comfyui' && model.constraints?.comfyWorkflow) return 'workflow'
   if (model?.operation === 'music') return 'music'
   if (model?.operation === 'speech' || model?.operation === 'text-to-speech' || model?.operation === 'tts'
     || model?.providerId === 'local-sapi-tts') return 'speech'
@@ -917,7 +920,8 @@ function StandardNodeEditorDialog({
   const [prompt, setPrompt] = useState(stripLegacyReferenceFidelity((node.params.prompt as string) ?? ''))
   const [model, setModel] = useState((node.params.model as string) ?? '')
   const [audioMode, setAudioMode] = useState<DesktopAudioMode>(() =>
-    node.params.audioMode === 'music' || node.params.is_instrumental === true
+    node.params.audioMode === 'workflow' || String(node.params.model).startsWith('local-comfyui-') ? 'workflow'
+    : node.params.audioMode === 'music' || node.params.is_instrumental === true
       || typeof node.params.lyrics === 'string' || node.params.lyrics_optimizer === true
       ? 'music'
       : 'speech',
@@ -952,13 +956,14 @@ function StandardNodeEditorDialog({
       ),
     [editorModels, node.type],
   )
-  const desktopAudioModels = desktopMode && node.type === 'audio'
+  const desktopAudioModels = useMemo(() => desktopMode && node.type === 'audio'
     ? modalityModels as DesktopModelInfo[]
-    : []
+    : [], [desktopMode, modalityModels, node.type])
   const speechModels = useMemo(() => desktopAudioModels.filter(isDesktopSpeechModel), [desktopAudioModels])
   const musicModels = useMemo(() => desktopAudioModels.filter(isDesktopMusicModel), [desktopAudioModels])
+  const workflowModels = useMemo(() => desktopAudioModels.filter(m => desktopAudioModeForModel(m) === 'workflow'), [desktopAudioModels])
   const typeModels = desktopMode && node.type === 'audio'
-    ? audioMode === 'music' ? musicModels : speechModels
+    ? audioMode === 'workflow' ? workflowModels : audioMode === 'music' ? musicModels : speechModels
     : modalityModels
   useEffect(() => {
     if (!desktopMode || node.type !== 'audio' || node.params.audioMode === 'music' || audioMode !== 'speech') return
@@ -978,6 +983,9 @@ function StandardNodeEditorDialog({
     typeModels[0]?.name
   const selectedModel = typeModels.find((item) => item.name === (model || preferred))
   const selectedDesktopModel = desktopMode && selectedModel ? selectedModel as DesktopModelInfo : undefined
+  const workflow = selectedDesktopModel?.providerId === 'comfyui'
+    ? selectedDesktopModel.constraints?.comfyWorkflow as ComfyMapping | undefined : undefined
+  const workflowParameters = (workflow && model === node.params.model && node.params.workflowParameters || {}) as Record<string, ComfyValue>
   const resolutionMap = getNodeResolutionMap(node.type, selectedModel, desktopMode, aspect)
   const selectedResKey = resolutionMap[resKey] ? resKey : Object.keys(resolutionMap)[0] ?? resKey
   const resolutionKeys = Object.keys(resolutionMap)
@@ -1047,7 +1055,7 @@ function StandardNodeEditorDialog({
   useEffect(() => {
     setPrompt(stripLegacyReferenceFidelity((node.params.prompt as string) ?? ''))
     const raw = (node.params.model as string) || preferred || ''
-    const allowed = raw.startsWith('extension:') || typeModels.some((m) => m.name === raw) ? raw : preferred || ''
+    const allowed = raw.startsWith('extension:') || raw.startsWith('local-comfyui-') || typeModels.some((m) => m.name === raw) ? raw : preferred || ''
     setModel(allowed)
   }, [desktopMode, node.id, node.params.prompt, node.params.model, preferred, typeModels])
 
@@ -1077,7 +1085,7 @@ function StandardNodeEditorDialog({
   }, [autoFocusPrompt, nodeId])
 
   const refsForUi = useMemo(() => {
-    if (node.type !== 'video') return localRefs
+    if (workflow || node.type !== 'video') return localRefs
     const images = localRefs.filter((r) => r.kind === 'image' || !desktopMode && r.kind === 'video')
     if (frameOrder === 'swap' && images.length >= 2) {
       const [a, b, ...rest] = images
@@ -1087,7 +1095,7 @@ function StandardNodeEditorDialog({
       return [b, a, ...rest, ...remainingReferences]
     }
     return localRefs
-  }, [desktopMode, frameOrder, localRefs, node.type])
+  }, [desktopMode, frameOrder, localRefs, node.type, workflow])
 
   const { firstFrame, lastFrame } = getVideoFrameReferences(refsForUi, desktopMode)
   const frameAspect = desktopMode && node.type === 'video'
@@ -1153,7 +1161,7 @@ function StandardNodeEditorDialog({
 
   const chooseDesktopAudioMode = (value: DesktopAudioMode) => {
     setAudioMode(value)
-    const choices = value === 'music' ? musicModels : speechModels
+    const choices = value === 'workflow' ? workflowModels : value === 'music' ? musicModels : speechModels
     if (value === audioMode && choices.some((candidate) => candidate.name === model)) return
     const configured = desktopCatalog.configuration?.providers
       .map((provider) => provider.defaultModelIds?.audio)
@@ -1184,7 +1192,8 @@ function StandardNodeEditorDialog({
     params.model = value
     if (node.type === 'audio') params.audioMode = desktopAudioModeForModel(chosen) ?? audioMode
 
-    if (chosen.providerType === 'extension') {
+    if (value !== node.params.model) delete params.workflowParameters
+    if (chosen.providerType === 'extension' || chosen.constraints?.comfyWorkflow) {
       setCount(1)
       useCanvasStore.getState().updateNodePayload(node.id, { params: { ...params, count: 1 } })
       return
@@ -1260,7 +1269,7 @@ function StandardNodeEditorDialog({
     try {
       if (isDesktopRuntime()) {
         const voiceChange = node.type === 'audio' && selectedDesktopModel?.operation === 'voice-change'
-        if (!['image', 'video'].includes(node.type) && !voiceChange) {
+        if (!['image', 'video'].includes(node.type) && !voiceChange && !workflow) {
           throw new Error(uiText("当前模型不支持上传媒体参考。"))
         }
         const bridge = window.vibepaperDesktop
@@ -1273,7 +1282,8 @@ function StandardNodeEditorDialog({
         const asset = await bridge.importLocalAsset(project.projectId)
         if (!asset) return
         const kind = asset.assetType
-        if (kind === 'text' || node.type === 'image' && kind !== 'image' || voiceChange && kind !== 'audio') {
+        if (workflow && !workflow.inputs.some(i => i.kind === kind)) throw new Error(uiText('此工作流没有对应类型的素材输入。'))
+        if (kind === 'text' || !workflow && node.type === 'image' && kind !== 'image' || voiceChange && kind !== 'audio') {
           throw new Error(voiceChange ? uiText("变声模型需要音频参考。") : uiText("图片节点仅接受图片参考；视频节点可选择图片、视频或音频参考。"))
         }
         setLocalRefs((prev) => [
@@ -1340,6 +1350,16 @@ function StandardNodeEditorDialog({
       const definitionPrompt = definition ? renderNodeDefinitionPrompt(definition).trim() : ''
       const effectivePrompt = [...refTexts, definitionPrompt, trimmedPrompt].filter(Boolean).join('\n\n')
       if (definition && !definitionPrompt) throw new Error(uiText('请填写节点字段，使生成提示词不为空。'))
+      if (workflow && selectedDesktopModel) {
+        if (workflow.promptField && !effectivePrompt.trim()) throw new Error(uiText('请填写提示词或添加参考'))
+        const { referenceImages, referenceVideos, referenceAudios } = referenceParameters
+        await submitNodeTask(node.id, selectedDesktopModel.name, {
+          prompt: workflow.promptField ? effectivePrompt : '', workflowParameters, referenceImages, referenceVideos, referenceAudios,
+        }, 0, { providerType: 'local', providerId: 'comfyui', modelId: selectedDesktopModel.id })
+        persistNodeParams({ prompt: trimmedPrompt, model: selectedDesktopModel.name })
+        toastSuccess(uiText('生成任务已提交'))
+        return
+      }
       if (!effectivePrompt.trim() && !(desktopMode && selectedDesktopModel?.operation === 'voice-change' && refsForUi.some((ref) => ref.kind === 'audio' && ref.url))) {
         setErr(uiText("请填写提示词或添加参考"))
         return
@@ -1430,7 +1450,10 @@ function StandardNodeEditorDialog({
   }
 
   const isSplitLayout = layout === 'text' || layout === 'split'
-  const refTitle = node.type === 'video' ? uiText("首尾帧") : uiText("参考")
+  const workflowFields = workflow && <ComfyWorkflowFields mapping={workflow} values={workflowParameters}
+    onChange={values => persistNodeParams({ model: selectedDesktopModel?.name, workflowParameters: values })} />
+  const showReferences = workflow ? Boolean(workflow.inputs.length || refsForUi.length) : !(desktopMode && node.type === 'audio')
+  const refTitle = !workflow && node.type === 'video' ? uiText("首尾帧") : uiText("参考")
   const promptPlaceholder =
     node.type === 'video'
       ? uiText("描述你要生成的视频内容…")
@@ -1497,7 +1520,7 @@ function StandardNodeEditorDialog({
       <p className="mb-1.5 text-[12px] font-bold text-[#333]">{refTitle}</p>
       <div className="flex flex-wrap items-center gap-2">
         <label
-          title={desktopMode
+          title={workflow ? uiText('添加本机工作流素材') : desktopMode
             ? node.type === 'image'
               ? uiText("添加本地图片参考；云端生成会向所选模型供应商发送参考图片。")
               : node.type === 'video'
@@ -1516,7 +1539,7 @@ function StandardNodeEditorDialog({
               void onUploadRef()
             }
           } : undefined}
-          className={`flex h-14 w-14 flex-col items-center justify-center rounded-xl bg-[#f0f0f2] text-[#888] ring-1 ring-black/6 ${desktopMode ? ['image', 'video'].includes(node.type) || selectedDesktopModel?.operation === 'voice-change' ? 'cursor-pointer hover:bg-[#e8e8ec]' : 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:bg-[#e8e8ec]'}`}
+          className={`flex h-14 w-14 flex-col items-center justify-center rounded-xl bg-[#f0f0f2] text-[#888] ring-1 ring-black/6 ${desktopMode ? workflow || ['image', 'video'].includes(node.type) || selectedDesktopModel?.operation === 'voice-change' ? 'cursor-pointer hover:bg-[#e8e8ec]' : 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:bg-[#e8e8ec]'}`}
         >
           <ArrowUpFromLine size={16} />
           <input
@@ -1530,7 +1553,7 @@ function StandardNodeEditorDialog({
             }}
           />
         </label>
-        {desktopMode && node.type === 'video' && (
+        {!workflow && desktopMode && node.type === 'video' && (
           <>
             <button type="button" title={uiText("添加 Ark 可访问的 HTTPS 视频参考")} onClick={() => setDesktopReferencePromptOpen('video-url')}
               className="flex h-14 w-14 flex-col items-center justify-center gap-1 rounded-xl bg-[#f0f0f2] text-[9px] font-semibold text-[#777] ring-1 ring-black/6 hover:bg-[#e8e8ec]">
@@ -1540,7 +1563,7 @@ function StandardNodeEditorDialog({
               <Link2 size={15} />{uiText("音频 URL")}</button>
           </>
         )}
-        {node.type !== 'video' && (
+        {(!workflow || workflow.promptField) && node.type !== 'video' && (
           <button
             type="button"
             title={uiText("添加文本参考")}
@@ -1563,7 +1586,7 @@ function StandardNodeEditorDialog({
           <div className="mx-0.5 h-10 w-px shrink-0 bg-black/10" />
         )}
 
-        {node.type === 'video' ? (
+        {node.type === 'video' && !workflow ? (
           <>
             {firstFrame ? (
               <RefThumb
@@ -1650,7 +1673,8 @@ function StandardNodeEditorDialog({
   const configureModels = () => navigate('/settings/providers', { state: { returnTo: window.location.pathname } })
   const audioTabs = desktopMode && node.type === 'audio' && (
     <div className="flex items-center gap-2" role="tablist" aria-label={uiText("音频创作模式")}>
-      {([{ value: 'speech', label: uiText("文字转语音"), Icon: FileText }, { value: 'music', label: uiText("音乐生成"), Icon: Music2 }] as const).map(({ value, label, Icon }) => (
+      {([{ value: 'speech', label: uiText("文字转语音"), Icon: FileText }, { value: 'music', label: uiText("音乐生成"), Icon: Music2 },
+        ...(workflowModels.length || audioMode === 'workflow' ? [{ value: 'workflow' as const, label: 'ComfyUI', Icon: Workflow }] : [])] as const).map(({ value, label, Icon }) => (
         <button key={value} type="button" role="tab" aria-selected={audioMode === value}
           onClick={() => chooseDesktopAudioMode(value)}
           className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-[12px] ${audioMode === value ? 'bg-[#111] text-white' : 'text-[#777] hover:bg-black/[0.04]'}`}>
@@ -1675,7 +1699,7 @@ function StandardNodeEditorDialog({
         desktopProviderNames={desktopMode ? desktopCatalog.providerNames : undefined}
         onConfigureModels={desktopMode ? configureModels : undefined}
         onChange={applyDesktopModel} />
-      {desktopMode && selectedDesktopModel?.providerType !== 'extension' && (node.type === 'image' || node.type === 'video') && (
+      {desktopMode && !workflow && selectedDesktopModel?.providerType !== 'extension' && (node.type === 'image' || node.type === 'video') && (
         <MediaSpecificationPicker mediaType={node.type} aspect={effectiveAspect} aspectOptions={effectiveAspectOptions}
           resolution={selectedResKey} resolutionOptions={resolutionOptions}
           duration={node.type === 'video' ? duration : undefined} durationCapability={durationCapability}
@@ -1689,13 +1713,13 @@ function StandardNodeEditorDialog({
             : <select className={splitCtrl} aria-label={uiText("分辨率")} value={selectedResKey} onChange={(event) => setResKey(event.target.value)}>{resolutionKeys.map((value) => <option key={value}>{value}</option>)}</select>}
         </>
       )}
-      {(node.type === 'image' || node.type === 'video') && !isSplitLayout && (
+      {!workflow && (node.type === 'image' || node.type === 'video') && !isSplitLayout && (
         <select className={`${splitCtrl} max-w-[100px]`} aria-label={uiText("风格")} value={STYLE_PRESETS.includes(style) ? style : style ? '__custom__' : ''}
           onChange={(event) => setStyle(event.target.value === '__custom__' ? style || uiText("自定义") : event.target.value)}>
           <option value="">{uiText("风格")}</option>{STYLE_PRESETS.map((value) => <option key={value} value={value}>{uiText(value)}</option>)}
         </select>
       )}
-      {node.type === 'video' && !isSplitLayout && (
+      {!workflow && node.type === 'video' && !isSplitLayout && (
         <select className={splitCtrl} aria-label={uiText("运镜")} value={camera} onChange={(event) => setCamera(event.target.value)}>
           <option value="">{uiText("运镜")}</option>{['推近', '拉远', '左移', '右移', '环绕', '升降'].map((value) => <option key={value} value={value}>{uiText(value)}</option>)}
         </select>
@@ -1716,7 +1740,7 @@ function StandardNodeEditorDialog({
       {isMusicModel && <PortalChoiceSelect<MusicLyricsMode> value={lyricsMode} label={uiText("歌词模式")} onChange={changeLyricsMode}
         options={[{ value: 'auto', label: uiText("自动写词") }, { value: 'manual', label: uiText("自定义歌词") }, { value: 'instrumental', label: uiText("纯音乐") }]} />}
       <div className="ml-auto flex items-center gap-1.5">
-        {isSplitLayout && (node.type === 'text' || desktopMode && node.type === 'image') && (
+        {!workflow && isSplitLayout && (node.type === 'text' || desktopMode && node.type === 'image') && (
           <div className={`flex shrink-0 overflow-hidden rounded-full p-0.5 ${darkFooter ? 'bg-white/10' : 'bg-[#f0f0f2]'}`}>
             {(desktopMode && node.type === 'image' ? [1, 2, 4].filter((value) => value <= maximumOutputs) : [1, 2, 4]).map((value) => (
               <button key={value} type="button" onClick={() => { setCount(value); persistNodeParams({ count: value }) }}
@@ -1748,9 +1772,10 @@ function StandardNodeEditorDialog({
           <div className="flex flex-col gap-3 p-4">
             {audioTabs}
             {definitionFields}
-            {!(desktopMode && node.type === 'audio') && refSection}
+            {showReferences && refSection}
+            {workflowFields}
             {isMusicModel && <p className="text-[12px] text-[#777]">{uiText("描述曲风")}</p>}
-            {promptField}
+            {(!workflow || workflow.promptField) && promptField}
             {lyricsField}
           </div>
           {footerBar}
@@ -1766,13 +1791,14 @@ function StandardNodeEditorDialog({
         {audioTabs}
         {definitionFields}
         {/* 参考区：与提示词框分开的独立展示框 */}
-        {!(desktopMode && node.type === 'audio') && <div className="rounded-xl border border-black/10 bg-white p-2.5">{refSection}</div>}
+        {workflowFields}
+        {showReferences && <div className="rounded-xl border border-black/10 bg-white p-2.5">{refSection}</div>}
 
         {/* 提示词框：与参考区视觉上分离 */}
-        <div className="rounded-xl border border-black/10 bg-white p-2.5">
+        {(!workflow || workflow.promptField) && <div className="rounded-xl border border-black/10 bg-white p-2.5">
           <p className="mb-1.5 text-[12px] font-bold text-[#333]">{uiText("提示词")}</p>
           {promptField}
-        </div>
+        </div>}
 
         {lyricsField}
         {footerBar}
