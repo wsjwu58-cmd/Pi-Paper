@@ -3,7 +3,7 @@ const path = require('node:path')
 const { createHash } = require('node:crypto')
 
 const ENTRY = /\.(?:ts|js|mjs|cjs)$/i
-const CODE = /\.(?:[cm]?[jt]sx?|json|node|wasm)$/i
+const TRACKED = /\.(?:[cm]?[jt]sx?|json|node|wasm|html|css)$|(?:^|\/)SKILL\.md$/i
 const INDEX = ['index.ts', 'index.js', 'index.mjs', 'index.cjs']
 const LIMIT = 1024
 const MAX_FILE = 2 * 1024 * 1024
@@ -75,7 +75,7 @@ async function inspectExtension(filename, scope) {
       for (const child of await children(file)) {
         await visit(name ? name + '/' + child : child, await checkedStat(path.join(file, child)), depth + 1)
       }
-    } else if (info.isFile() && CODE.test(name)) {
+    } else if (info.isFile() && TRACKED.test(name)) {
       if (info.size > MAX_FILE || (total += info.size) > MAX_TOTAL) throw new Error('Extension size limit exceeded')
       const bytes = await fs.readFile(file)
       if (bytes.length !== info.size) throw new Error('Extension changed while reading')
@@ -96,10 +96,10 @@ async function inspectExtension(filename, scope) {
     scope, canonicalPath, entries, digest: hash.digest('hex'),
     sourcePreview: single ? files.get(basename).toString('utf8', 0, 4096) : names.map(name => '// ' + name + '\n' + files.get(name).toString('utf8', 0, 4096)).join('\n').slice(0, 8192),
   }
-  return { item, sources: names.map(name => files.get(name)) }
+  return { item, sources: names.map(name => files.get(name)), files }
 }
 
-async function discoverExtensions({ userDataDirectory, projectDirectory, extraSources = [] }) {
+async function discoverExtensions({ userDataDirectory, projectDirectory, extraSources = [], includeSkillFiles = false }) {
   const extensions = [], diagnostics = []
   const seen = new Set(), ids = new Set()
   function report(filename, error) {
@@ -113,6 +113,12 @@ async function discoverExtensions({ userDataDirectory, projectDirectory, extraSo
       if (ids.has(item.extensionId)) throw new Error('Duplicate extension id: ' + item.extensionId)
       seen.add(item.canonicalPath)
       ids.add(item.extensionId)
+      // Keep only the already-hashed bytes for the local Skill reader. Never
+      // reopen manifest-supplied paths or send these files over host IPC.
+      if (includeSkillFiles) {
+        item.skillFiles = new Map([...found.files].filter(([name]) =>
+          name === 'package.json' || path.posix.basename(name) === 'SKILL.md'))
+      }
       extensions.push(item)
     } catch (error) { report(filename, error) }
   }

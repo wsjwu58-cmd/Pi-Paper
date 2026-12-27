@@ -11,7 +11,7 @@ export type DesktopAgentSkill = {
 	name: string;
 	description: string;
 	instructions: string;
-	source: "builtin" | "system_dynamic" | "project";
+	source: "builtin" | "system_dynamic" | "project" | "extension";
 	category: string;
 	version: number;
 	enabled: boolean;
@@ -95,7 +95,7 @@ export function listDesktopAgentSkills(
 	}));
 	const officialIds = new Set(SYSTEM_SKILLS.map((skill) => skill.key));
 	const matchingProjectSkills = projectSkills.filter((skill) => {
-		if (skill.source !== "project" || officialIds.has(skill.id)) return false;
+		if ((skill.source !== "project" && skill.source !== "extension") || officialIds.has(skill.id)) return false;
 		if (!normalized) return true;
 		return [skill.id, skill.key, skill.name, skill.description, skill.instructions, skill.category].some((value) =>
 			value.toLocaleLowerCase().includes(normalized),
@@ -272,6 +272,11 @@ export function createDesktopAgentSkillContext(
 	for (const skill of SYSTEM_SKILLS) {
 		if (resourcesById.has(skill.key)) indexLinesByKey.set(skill.key, skillIndexLine(skill));
 	}
+	for (const skill of availableById.values()) {
+		if (skill.source === "extension" && resourcesById.has(skill.id)) {
+			indexLinesByKey.set(skill.key, skillIndexLine({ ...skill, kind: "dynamic" }));
+		}
+	}
 	for (const snapshot of attachedSnapshots) {
 		const snapshotId = snapshotIdentity(snapshot);
 		if (resourcesById.has(snapshotId)) {
@@ -337,7 +342,8 @@ export function createDesktopAgentSkillContext(
 		],
 		validateSkill: async (skill) => {
 			const state = projectSkills.find(
-				(candidate) => candidate.id === skill.id && candidate.source === "system_dynamic",
+				(candidate) =>
+					candidate.id === skill.id && (candidate.source === "system_dynamic" || candidate.source === "extension"),
 			);
 			if (state?.isAvailable && !(await state.isAvailable())) throw new Error("SKILL_NOT_FOUND");
 		},

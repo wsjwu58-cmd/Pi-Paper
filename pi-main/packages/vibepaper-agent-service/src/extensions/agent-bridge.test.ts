@@ -1,7 +1,8 @@
+import type { BeforeToolCallContext } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
 import { describe, expect, it, vi } from "vitest";
 import { prepareDesktopAgentTurnContext } from "../application/agent-runtime.ts";
-import { desktopReservedToolNames } from "../desktop/agent-role.ts";
+import { type DesktopAgentRole, desktopReservedToolNames, desktopRoleToolNames } from "../desktop/agent-role.ts";
 import { createDramaAgent } from "../pi/drama-agent.ts";
 import { createMarketplaceTools } from "../tools/creator-tools.ts";
 import { createExtensionAgentTools, createExtensionHookRunner, wrapToolsWithExtensionHooks } from "./agent-bridge.ts";
@@ -23,6 +24,10 @@ describe("desktop extension bridge", () => {
 		const collisions = [
 			"submit_generation",
 			"creator_extension_write",
+			"creator_extension_delete",
+			"extension_place_nodes",
+			"extension_run_node",
+			"extension_run_command",
 			"edit_project_memory",
 			"load_skill",
 			descriptor.name,
@@ -128,31 +133,96 @@ describe("desktop extension bridge", () => {
 		}
 	});
 
-	it("routes extension authoring only in creator mode", async () => {
+	it("authorizes live bridge tools only while bound and within the original role and profile", async () => {
+		const { tools } = createExtensionAgentTools({
+			tools: [descriptor],
+			reservedToolNames: desktopReservedToolNames(),
+			invokeTool: async () => null,
+		});
+		const authorizeToolCall = vi.fn(async () => {});
+		const options = { profile: "canvas-general" as const, desktopMode: true, streamFn: vi.fn(), authorizeToolCall };
+		const call = { toolCall: { name: descriptor.name } } as BeforeToolCallContext;
+		const agent = createDramaAgent(undefined, options);
+		const blocked = { block: true, terminate: true };
+		expect(await agent.beforeToolCall?.(call)).toMatchObject(blocked);
+		agent.state.tools.push(...tools);
+		expect(await agent.beforeToolCall?.(call)).toBeUndefined();
+		expect(authorizeToolCall).toHaveBeenCalledWith(descriptor.name);
+		agent.state.tools = [];
+		expect(await agent.beforeToolCall?.(call)).toMatchObject(blocked);
+		agent.state.tools = [{ ...descriptor, label: "unmarked", execute: vi.fn() }];
+		expect(await agent.beforeToolCall?.(call)).toMatchObject(blocked);
+		for (const override of [
+			{ profile: "audit-readonly" as const },
+			{ desktopMode: false },
+			{ allowedToolNames: [] },
+		]) {
+			const restricted = createDramaAgent(undefined, { ...options, ...override });
+			restricted.state.tools = tools;
+			expect(await restricted.beforeToolCall?.(call)).toMatchObject(blocked);
+		}
+		expect(authorizeToolCall).toHaveBeenCalledTimes(1);
+	});
+
+	it("requires role access to canvas, and selection for extension commands", () => {
+		const tools = ["extension_place_nodes", "extension_run_node", "extension_run_command"];
+		const role: DesktopAgentRole = {
+			binding: { packageId: "caption", componentId: "editor", digest: "1".repeat(64) },
+			name: "editor",
+			profile: "canvas-general",
+			instructions: "",
+			tools,
+			skills: [],
+			contexts: [],
+		};
+		expect(desktopRoleToolNames(role, "canvas-general")).toEqual([]);
+		expect(desktopRoleToolNames({ ...role, contexts: ["canvas"] }, "canvas-general")).toEqual(tools.slice(0, 2));
+		const editor = { ...role, contexts: ["canvas", "selection"] as const };
+		expect(desktopRoleToolNames(editor, "canvas-general")).toEqual(tools);
+		expect(desktopRoleToolNames(editor, "audit-readonly")).toEqual([]);
+	});
+
+	it("routes consumption in both modes and authoring only in creator mode", async () => {
 		const request = vi.fn(async (action: string) => ({ action }));
+		const common = ["extension_list", "extension_place_nodes", "extension_run_node", "extension_run_command"];
 		for (const mode of ["standard", "creator"] as const) {
 			const tools = createMarketplaceTools({ mode, request, canvasVersion: 1 }).filter((tool) =>
 				tool.name.includes("extension_"),
 			);
 			expect(tools.map((tool) => tool.name)).toEqual(
 				mode === "standard"
-					? ["extension_list"]
+					? common
 					: [
-							"extension_list",
+							...common,
 							"creator_extension_sdk",
 							"creator_extension_read",
 							"creator_extension_write",
+							"creator_extension_delete",
 							"creator_extension_reload",
 						],
 			);
+			const restricted = createDramaAgent(undefined, {
+				profile: "canvas-general",
+				allowedToolNames: ["extension_list"],
+				runtimeTools: tools,
+				streamFn: vi.fn(),
+			});
+			expect(restricted.state.tools.map((tool) => tool.name)).toEqual(["extension_list"]);
 			for (const tool of tools) await tool.execute("call", {});
 		}
 		expect(request.mock.calls.map(([action]) => action)).toEqual([
 			"ext_list",
+			"ext_place_nodes",
+			"ext_run_node",
+			"ext_run_command",
 			"ext_list",
+			"ext_place_nodes",
+			"ext_run_node",
+			"ext_run_command",
 			"ext_sdk",
 			"ext_read",
 			"ext_write",
+			"ext_delete",
 			"ext_reload",
 		]);
 	});

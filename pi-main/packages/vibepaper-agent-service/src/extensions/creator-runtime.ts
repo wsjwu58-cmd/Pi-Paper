@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import type { TSchema } from "typebox";
+import type { Static, TSchema } from "typebox";
 import { Value } from "typebox/value";
+import { extensionActions } from "../tools/creator-tools.ts";
 import type { RegisteredExtensionNodeType } from "./types.ts";
 
 export { CREATOR_STANDARD_GUIDANCE, EXTENSION_SDK_REFERENCE } from "../tools/creator-tools.ts";
@@ -26,11 +27,76 @@ interface Edge {
 	targetHandle?: string;
 	data?: { valid?: boolean; edge?: { valid?: boolean; sourcePort?: string; targetPort?: string } };
 }
-interface Placement {
-	nodeTypeId: string;
-	sourceNodeId?: string;
-	moveOutputs?: boolean;
-	values?: Record<string, string | number | boolean>;
+type Placement = Static<typeof extensionActions.ext_place_nodes>["nodes"][number];
+
+export function validateExtensionAction(action: keyof typeof extensionActions, input: unknown) {
+	if (!Object.hasOwn(extensionActions, action) || !Value.Check(extensionActions[action], input))
+		throw new Error("INVALID_INPUT");
+}
+
+export function resolveContribution<T extends { id: string; extensionId: string }>(
+	items: T[],
+	id: string,
+	extensionId: string | undefined,
+	missing: string,
+): T {
+	const matches = items.filter(
+		(item) => item.id === id && (extensionId === undefined || item.extensionId === extensionId),
+	);
+	if (!matches.length) throw new Error(missing);
+	if (matches.length > 1) throw new Error("EXTENSION_AMBIGUOUS");
+	return matches[0];
+}
+
+export function placeExtensionNodes(
+	canvas: { nodes: Node[]; edges: Edge[] },
+	definitions: RegisteredExtensionNodeType[],
+	placements: Placement[],
+	key: string,
+) {
+	validateExtensionAction("ext_place_nodes", { nodes: placements });
+	const graph = { nodes: [...canvas.nodes], edges: canvas.edges };
+	const placedNodes = [];
+	const edgeIds: string[] = [];
+	const movedIds: string[] = [];
+	const skippedEdgeIds: string[] = [];
+	for (const [index, placement] of placements.entries()) {
+		const definition = resolveContribution(
+			definitions,
+			placement.nodeTypeId,
+			placement.extensionId,
+			"NODE_TYPE_NOT_REGISTERED",
+		);
+		const { node, edges, existing, moved, skipped } = placeExtensionNode(
+			graph,
+			definition,
+			placement,
+			`${key}:${index}`,
+		);
+		graph.nodes.push(node);
+		graph.edges = [...existing, ...edges];
+		placedNodes.push({
+			nodeId: node.id,
+			extensionId: definition.extensionId,
+			nodeTypeId: definition.id,
+			baseType: definition.baseType,
+		});
+		edgeIds.push(...edges.map((edge) => edge.id));
+		movedIds.push(...moved);
+		skippedEdgeIds.push(...skipped);
+	}
+	return {
+		...graph,
+		movedIds,
+		receipt: {
+			placedNodes,
+			edgeIds,
+			copiedInputs: edgeIds.length,
+			movedOutputs: movedIds.length,
+			skippedEdgeIds,
+			generationTasksCreated: 0,
+		},
+	};
 }
 
 export function placeExtensionNode(
@@ -132,11 +198,38 @@ export function placeExtensionNode(
 	const edges: Edge[] = [];
 	const used = new Set<string>();
 	const skipped: string[] = [];
+	for (const [targetHandle, binding] of Object.entries(place.inputs ?? {})) {
+		const port = ports.inputs.find((item) => item.id === targetHandle);
+		const sources = Array.isArray(binding) ? binding : [binding];
+		if (
+			!port ||
+			!sources.length ||
+			(!port.multiple && sources.length > 1) ||
+			new Set(sources).size !== sources.length
+		)
+			throw new Error("INCOMPATIBLE_CUSTOM_PORT");
+		for (const sourceId of sources) {
+			const upstream = canvas.nodes.find((item) => item.id === sourceId);
+			if (!upstream) throw new Error("CUSTOM_INPUT_MISSING");
+			if (upstream.type !== port.type) throw new Error("INCOMPATIBLE_CUSTOM_PORT");
+			edges.push({
+				id: identity(JSON.stringify([targetHandle, sourceId])),
+				source: sourceId,
+				target: id,
+				sourceHandle: "output",
+				targetHandle,
+			});
+		}
+		used.add(targetHandle);
+	}
 	for (const edge of canvas.edges) {
 		if (!source || edge.target !== source.id || edge.data?.valid === false || edge.data?.edge?.valid === false)
 			continue;
 		const upstream = canvas.nodes.find((n) => n.id === edge.source);
-		const matches = ports.inputs.filter((p) => p.type === upstream?.type && (p.multiple || !used.has(p.id)));
+		const matches = ports.inputs.filter(
+			(p) =>
+				p.type === upstream?.type && !Object.hasOwn(place.inputs ?? {}, p.id) && (p.multiple || !used.has(p.id)),
+		);
 		const port =
 			matches.find((p) => p.id === (edge.targetHandle ?? edge.data?.edge?.targetPort)) ??
 			(matches.length === 1 ? matches[0] : undefined);

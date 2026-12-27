@@ -3,9 +3,9 @@ const { listMarketplaceSkillIds, marketplaceSkillId } = require('./marketplace-s
 
 /** The marketplace may be called by the Worker itself, so collision checking
  * must never synchronously call back into that Worker's serialized queue. */
-async function assertMarketplaceSkillCollisions(directory, nextState) {
+async function assertMarketplaceSkillCollisions(directory, nextState, userDataDirectory) {
   const [projectSkills, reservedMarketIds] = await Promise.all([
-    listProjectFileSkills(directory), listMarketplaceSkillIds(directory),
+    listProjectFileSkills(directory, userDataDirectory), listMarketplaceSkillIds(directory),
   ])
   const official = getOfficialSkillDefinitions()
   const names = new Set([...official, ...projectSkills].map((skill) => skill.name.trim().toLocaleLowerCase()))

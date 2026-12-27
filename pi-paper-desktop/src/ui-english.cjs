@@ -1,5 +1,13 @@
 // Native dialog labels only. User filenames, paths and content are preserved.
 module.exports = {
+  "允许扩展使用宿主模型生成内容？": "Allow this extension to generate content?",
+  "提示词和参考素材将发送至云端，可能产生费用。": "The prompt and reference media will be sent to the cloud provider. Charges may apply.",
+  "使用本地模型。": "Uses a local model.",
+  "目标节点": "Target node",
+  "提供方": "Provider",
+  "模型": "Model",
+  "提示词预览": "Prompt preview",
+  "确认生成": "Generate",
   "选择信任的本地 MCP 服务程序": "Select a trusted local MCP server",
   "导入独立 Pi Skill": "Import a standalone Pi Skill",
   "导入本地插件包": "Import a local plugin package",

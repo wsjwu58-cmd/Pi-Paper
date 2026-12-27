@@ -119,6 +119,12 @@ test('Worker client preserves Local Core error codes and times out pending RPC',
   })
   await assert.rejects(failed, /AGENT_PROJECT_CHANGED/u)
   await assert.rejects(client.request('agent:core:load-canvas', {}, 1), /AGENT_LOCAL_CORE_TIMEOUT/u)
+  const controller = new AbortController()
+  const running = client.request('agent:core:marketplace', { action: 'ext_run_node' }, 320_000, controller.signal)
+  const { requestId } = parentPort.lastRequest
+  controller.abort()
+  await assert.rejects(running, /RUN_ABORTED/)
+  assert.deepEqual(parentPort.lastRequest, { kind: 'agent-local-core-cancel', requestId })
   client.close()
 })
 

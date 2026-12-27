@@ -8,19 +8,22 @@ const groups = ['tools', 'hooks', 'nodeTypes', 'canvasCommands', 'exporters', 'm
 
 function invalidPath() { throw new Error('EXTENSION_PATH_INVALID') }
 
-function segments(relativePath) {
+const directoryName = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/
+function segments(relativePath, deleting = false) {
   if (typeof relativePath !== 'string' || relativePath.length > 256) invalidPath()
   const parts = relativePath.split('/')
   const leaf = parts.at(-1)
   const packageDoc = (parts.length === 2 && leaf === 'README.md')
     || (parts.length === 4 && parts[1] === 'skills' && leaf === 'SKILL.md')
   if (parts.length > 24 || parts.some(part => /^(?:node_modules|con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part))
-    || parts.slice(0, -1).some(part => !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(part))
-    || !(packageDoc || /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}\.(?:ts|js)$/.test(leaf) || (parts.length > 1 && leaf === 'package.json'))) invalidPath()
+    || parts.slice(0, -1).some(part => !directoryName.test(part))
+    || !(packageDoc || /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}\.(?:ts|js|mjs|cjs)$/.test(leaf)
+      || (parts.length > 1 && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}\.(?:json|html|css)$/.test(leaf))
+      || (deleting && parts.length === 1 && directoryName.test(leaf)))) invalidPath()
   return parts
 }
 
-async function checkPath(directory, parts, create = false) {
+async function checkPath(directory, parts, create = false, deleting = false) {
   let parent = directory
   for (const part of ['', '.vibepaper', 'extensions', ...parts.slice(0, -1)]) {
     parent = path.join(parent, part)
@@ -30,6 +33,10 @@ async function checkPath(directory, parts, create = false) {
   }
   const filename = path.join(parent, parts.at(-1))
   const stat = await fs.lstat(filename).catch(error => { if (error.code !== 'ENOENT') throw error })
+  if (deleting && parts.length === 1 && directoryName.test(parts[0])) {
+    if (stat && (!stat.isDirectory() || stat.isSymbolicLink())) invalidPath()
+    return { filename, exists: Boolean(stat), recursive: true }
+  }
   if (stat && (!stat.isFile() || stat.nlink !== 1 || stat.size > LIMIT)) invalidPath()
   return { filename, exists: Boolean(stat) }
 }
@@ -85,7 +92,11 @@ function publicSnapshot(discovered, loaded) {
   const contributions = {}
   for (const group of groups) {
     contributions[group] = (loaded?.[group] ?? []).filter(item => active.has(item.extensionId))
-      .map(({ extensionId, name, id, event, title }) => ({ extensionId, name, id, event, title }))
+      .map(({ extensionId, name, id, event, title, baseType, ports, schema, scope }) => ({
+        extensionId, name, id, event, title,
+        ...(group === 'nodeTypes' ? { baseType, ports, schema } : {}),
+        ...(group === 'canvasCommands' ? { scope } : {}),
+      }))
   }
   return {
     extensions: extensions.map(({ extensionId, scope, digest, status }) => ({ extensionId, scope, digest, status })),
@@ -103,7 +114,8 @@ async function executeCreatorExtensions({ extensionHostManager, directory, actio
     authorize()
   }
   await check()
-  const keys = { ext_list: [], ext_sdk: [], ext_reload: [], ext_read: ['relativePath'], ext_write: ['relativePath', 'content', 'example', 'placeNode', 'expectedVersion'] }
+  const keys = { ext_list: [], ext_sdk: [], ext_reload: [], ext_read: ['relativePath'], ext_delete: ['relativePath'],
+    ext_write: ['relativePath', 'content', 'example', 'placeNode', 'expectedVersion'] }
   if (!Object.hasOwn(keys, action) || !input || typeof input !== 'object' || Array.isArray(input)
     || Object.keys(input).some(key => !keys[action].includes(key))) throw new Error('INVALID_INPUT')
   if (action === 'ext_sdk') {
@@ -126,7 +138,26 @@ async function executeCreatorExtensions({ extensionHostManager, directory, actio
   if (example !== undefined && (example !== 'digital-human' || input.content !== undefined || !/^[a-z0-9-]+\.ts$/i.test(relativePath))) throw new Error('INVALID_INPUT')
   if (placeNode && (!place || !Number.isSafeInteger(input.expectedVersion) || typeof placeNode.nodeTypeId !== 'string')) throw new Error('INVALID_INPUT')
   const content = example ? await fs.readFile(path.join(__dirname, '../dist/digital-human.ts'), 'utf8') : input.content
-  const parts = segments(relativePath)
+  const parts = segments(relativePath, action === 'ext_delete')
+  if (action === 'ext_delete') {
+    await check()
+    try {
+      const { filename, exists, recursive } = await checkPath(directory, parts, false, true)
+      if (!exists) throw new Error('NOT_FOUND')
+      // Trust is granted to the package root, even when deleting only a resource.
+      const canonicalPath = await fs.realpath(path.join(directory, '.vibepaper', 'extensions', parts[0]))
+      authorize()
+      if (recursive) await fs.rm(filename, { recursive: true })
+      else await fs.unlink(filename)
+      await extensionHostManager.trustStore.forget(canonicalPath)
+    } catch (error) {
+      if (error.code === 'ENOENT') throw new Error('NOT_FOUND')
+      throw error
+    }
+    const loaded = await extensionHostManager.reload(directory)
+    await check()
+    return { deleted: true, relativePath, ...publicSnapshot(loaded, loaded) }
+  }
   const write = action === 'ext_write'
   if (write && (typeof content !== 'string' || content.includes('\0') || Buffer.byteLength(content) > LIMIT)) throw new Error('INVALID_INPUT')
   const { filename, exists } = await checkPath(directory, parts, write)

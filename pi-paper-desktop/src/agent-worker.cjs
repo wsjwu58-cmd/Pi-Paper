@@ -75,6 +75,10 @@ const { buildAgentCanvasContext } = require('./agent-canvas-context.cjs')
 const { buildAgentUsage } = require('./agent-usage.cjs')
 const { summarizeAgentToolActivity, summarizeAgentToolRetry } = require('./agent-activity.cjs')
 
+const extensionRuntimeTools = {
+  ext_place_nodes: 'extension_place_nodes', ext_run_node: 'extension_run_node', ext_run_command: 'extension_run_command',
+}
+const extensionTimeoutMs = 320_000
 const parentPort = process.parentPort
 if (!parentPort) throw new Error('Agent Worker 必须由 Electron utility process 启动。')
 
@@ -122,7 +126,7 @@ async function manageSession(method, payload) {
     if (payload.input?.canvasId !== undefined && payload.input.canvasId !== payload.canvasId) throw new Error('AGENT_CANVAS_CHANGED')
     return current.sessions.copySession(sessionId, payload.input)
   }
-  const skills = listDesktopAgentSkills(undefined, await listAgentSkillsWithOfficialState(current.projectDirectory))
+  const skills = listDesktopAgentSkills(undefined, await listAgentSkillsWithOfficialState(current.projectDirectory, current.userDataDirectory))
   return method === 'agent:set-session-skills'
     ? setDesktopSessionSkills(current.sessions, sessionId, payload.input, skills)
     : attachDesktopSessionSkill(current.sessions, sessionId, payload.input, skills)
@@ -162,10 +166,13 @@ async function authorizeMarketplaceRun(payload) {
     await authorizeRoleTool(current, sessionId, 'extension_list', run.profile, null)
     return { authorized: true, mode: run.mode }
   }
-  if (['validate', 'save', 'install', 'enable', 'ext_sdk', 'ext_read', 'ext_write', 'ext_reload'].includes(action)
+  if (['validate', 'save', 'install', 'enable', 'ext_sdk', 'ext_read', 'ext_write', 'ext_delete', 'ext_reload'].includes(action)
     && run.mode !== 'creator') throw new Error('PERMISSION_DENIED')
-  const tools = { ext_list: 'extension_list', ext_sdk: 'creator_extension_sdk', ext_read: 'creator_extension_read',
-    ext_write: 'creator_extension_write', ext_reload: 'creator_extension_reload',
+  if (Object.hasOwn(extensionRuntimeTools, action) && !['canvas-general', 'vertical-short-drama'].includes(run.profile)) {
+    throw new Error('PERMISSION_DENIED')
+  }
+  const tools = { ...extensionRuntimeTools, ext_list: 'extension_list', ext_sdk: 'creator_extension_sdk', ext_read: 'creator_extension_read',
+    ext_write: 'creator_extension_write', ext_delete: 'creator_extension_delete', ext_reload: 'creator_extension_reload',
     inspect: 'marketplace_inspect', result: 'marketplace_result', apply: 'marketplace_apply', validate: 'creator_validate',
     save: 'creator_save', install: 'creator_install', enable: 'creator_enable', command_inspect: 'marketplace_commands',
     command_preview: 'marketplace_preview', command_apply: 'marketplace_command_apply', command_undo: 'marketplace_command_undo',
@@ -180,7 +187,7 @@ async function resolveSessionRole(current, sessionId) {
   const binding = await current.sessions.getAgentRoleBinding(sessionId)
   if (!binding) return null
   const role = await resolveAgentRole(current.projectDirectory, binding)
-  const skills = listDesktopAgentSkills(undefined, await listAgentSkillsWithOfficialState(current.projectDirectory))
+  const skills = listDesktopAgentSkills(undefined, await listAgentSkillsWithOfficialState(current.projectDirectory, current.userDataDirectory))
   if (role.skills.some((id) => !skills.some((skill) => skill.id === id && skill.enabled))) {
     throw new Error('AGENT_ROLE_SKILL_UNAVAILABLE')
   }
@@ -214,7 +221,7 @@ async function manageSessionRole(method, payload) {
   if (payload.binding !== null) {
     const role = await resolveAgentRole(current.projectDirectory, payload.binding)
     desktopRoleToolNames(role, 'canvas-general')
-    const skills = listDesktopAgentSkills(undefined, await listAgentSkillsWithOfficialState(current.projectDirectory))
+    const skills = listDesktopAgentSkills(undefined, await listAgentSkillsWithOfficialState(current.projectDirectory, current.userDataDirectory))
     if (role.skills.some((id) => !skills.some((skill) => skill.id === id && skill.enabled))) throw new Error('AGENT_ROLE_SKILL_UNAVAILABLE')
   }
   await current.sessions.setAgentRoleBinding(sessionId, payload.binding)
@@ -274,7 +281,7 @@ async function listAgentSkills(payload) {
   if (keyword !== undefined && (typeof keyword !== 'string' || keyword.length > 160)) {
     throw new Error('SKILL_QUERY_INVALID')
   }
-  const projectSkills = await listAgentSkillsWithOfficialState(current.projectDirectory)
+  const projectSkills = await listAgentSkillsWithOfficialState(current.projectDirectory, current.userDataDirectory)
   const items = listDesktopAgentSkills(keyword, projectSkills)
   if (sessionId) {
     await current.sessions.openSession(sessionId)
@@ -1020,7 +1027,7 @@ async function sendMessage(payload, onRunCreated, continuationMode) {
         : '上一阶段生成已结束，正在读取画布并整理失败影响与后续步骤。'
       await runService.appendEvent(run.runId, 'assistant_delta', { text: progressMessage, replace: true })
     }
-    const projectSkills = await listAgentSkillsWithOfficialState(current.projectDirectory)
+    const projectSkills = await listAgentSkillsWithOfficialState(current.projectDirectory, current.userDataDirectory)
     const skillContext = createDesktopAgentSkillContext(current.control, sessionId, selectedSkillId, projectSkills, role?.skills)
     const memoryContext = !roleContexts || roleContexts.has('memory')
       ? await buildDesktopMemoryContext(sessionId, canvasId, content.trim()) : undefined
@@ -1072,27 +1079,34 @@ async function sendMessage(payload, onRunCreated, continuationMode) {
         })
       },
     }
+    let activeAgent
+    const canBindExtensions = !continuationMode && !role && sessionMode.canvasId === canvasId
+      && ['canvas-general', 'vertical-short-drama'].includes(profile)
     const extensionDiagnostics = []
     const marketplaceContext = {
       mode: sessionMode.mode, canvasVersion,
       request: async (action, input, toolCallId) => {
-        const write = ['ext_write', 'ext_reload', 'save', 'install', 'enable', 'apply', 'preset_undo', 'command_apply', 'command_undo'].includes(action)
+        const changesExtensions = ['ext_write', 'ext_delete', 'ext_reload'].includes(action)
+        const consumesExtension = Object.hasOwn(extensionRuntimeTools, action)
+        const longRunning = action === 'ext_run_node' || action === 'ext_run_command'
+        const write = consumesExtension || changesExtensions || ['save', 'install', 'enable', 'apply', 'preset_undo', 'command_apply', 'command_undo'].includes(action)
         if (write && toolContext.confirmationPending) throw new Error('CONFIRMATION_REQUIRED')
         if (['apply', 'preset_preview', 'preset_undo', 'command_preview', 'command_apply', 'command_undo'].includes(action)) input = { ...input, expectedVersion: toolContext.canvasVersion }
-        if (action === 'ext_write' && input.placeNode) input = { ...input, expectedVersion: toolContext.canvasVersion }
+        if (consumesExtension || (action === 'ext_write' && input.placeNode)) input = { ...input, expectedVersion: toolContext.canvasVersion }
         const operationKey = createHash('sha256').update(`${run.runId}\0${toolCallId}\0${action}`).digest('hex')
         const operation = write ? current.control.prepareOperation({ sessionId, runId: run.runId,
           toolCallId: createHash('sha256').update(`${sessionId}\0${toolCallId}`).digest('hex'),
           effect: `marketplace:${action}`, inputHash: createHash('sha256').update(JSON.stringify(input)).digest('hex'),
-          canvasVersion: ['apply', 'preset_undo', 'command_apply', 'command_undo'].includes(action) || (action === 'ext_write' && input.placeNode)
+          canvasVersion: consumesExtension || ['apply', 'preset_undo', 'command_apply', 'command_undo'].includes(action) || (action === 'ext_write' && input.placeNode)
             ? input.expectedVersion : null, idempotencyKey: operationKey }) : null
         if (operation?.state === 'succeeded' && operation.resultJson) return JSON.parse(operation.resultJson)
         if (operation && operation.state !== 'prepared') throw new Error('OPERATION_UNCERTAIN')
         if (operation) current.control.transitionOperation(operation.operationId, 'dispatched')
+        let result
         try {
-          const result = await agentLocalCoreClient.request('agent:core:marketplace', {
+          result = await agentLocalCoreClient.request('agent:core:marketplace', {
             projectId: current.projectId, canvasId, sessionId, runId: run.runId, modeVersion: sessionMode.modeVersion, action, input, operationKey,
-          })
+          }, longRunning ? extensionTimeoutMs : undefined, consumesExtension ? activeAgent.signal : undefined)
           if (action === 'ext_list') result.diagnostics.push(...extensionDiagnostics)
           if (Number.isSafeInteger(result?.canvasVersion)) toolContext.canvasVersion = result.canvasVersion
           if (operation) {
@@ -1101,52 +1115,89 @@ async function sendMessage(payload, onRunCreated, continuationMode) {
                 components: result.components.map(({ id, installed, enabled }) => ({ id, installed, enabled })) }
             current.control.transitionOperation(operation.operationId, 'succeeded', { resultJson: JSON.stringify(safe) })
           }
-          return result
         } catch (error) {
           if (operation) current.control.transitionOperation(operation.operationId, 'uncertain')
           throw error
         }
+        // Binding is separate from the durable write. Never mark a successful
+        // mutation uncertain or keep invoking stale extensions on refresh failure.
+        if (canBindExtensions && changesExtensions) {
+          try {
+            await refreshTurnExtensions()
+            result.diagnostics.push(...extensionDiagnostics)
+          } catch {
+            activeAgent.state.tools = baseRuntimeTools.filter(tool =>
+              tool.name === 'extension_list' || tool.name === 'creator_extension_reload')
+            result.diagnostics.push({ message: 'EXTENSION_REFRESH_FAILED' })
+          }
+        }
+        return result
       },
     }
-    let runtimeToolsForTurn = [ ...createRuntimeTools(toolContext),
+    const baseRuntimeTools = [...createRuntimeTools(toolContext),
       ...(!continuationMode && sessionMode.canvasId === canvasId ? createMarketplaceTools(marketplaceContext) : []),
     ]
-    let desktopMemoryTools = projectMemory.createTools(content.trim())
+    const baseMemoryTools = projectMemory.createTools(content.trim())
+    let runtimeToolsForTurn = baseRuntimeTools
+    let desktopMemoryTools = baseMemoryTools
     let hookRunner
-    if (!continuationMode && !role && sessionMode.canvasId === canvasId) {
-      const extensionRequest = (action, input) => agentLocalCoreClient.request('agent:core:extensions', {
-        projectId: current.projectId, canvasId, sessionId, runId: run.runId, modeVersion: sessionMode.modeVersion, action, input,
-      }, action === 'get_snapshot' ? 5000 : 35000)
+    const wrap = tools => hookRunner ? wrapToolsWithExtensionHooks(tools, hookRunner) : tools
+    const extensionRequest = (action, input) => agentLocalCoreClient.request('agent:core:extensions', {
+      projectId: current.projectId, canvasId, sessionId, runId: run.runId, modeVersion: sessionMode.modeVersion, action, input,
+    }, action === 'get_snapshot' ? 5000 : action === 'invoke_tool' ? extensionTimeoutMs : 35_000, activeAgent?.signal)
+
+    async function refreshTurnExtensions() {
       const snapshot = await extensionRequest('get_snapshot', {}).catch(() => null)
-      if (Array.isArray(snapshot?.tools) && Array.isArray(snapshot?.hooks)) {
-        const dynamic = createExtensionAgentTools({
-          tools: snapshot.tools,
-          reservedToolNames: [...desktopReservedToolNames(), ...runtimeToolsForTurn.map(tool => tool.name),
-            ...desktopMemoryTools.map(tool => tool.name)],
-          invokeTool: payload => {
-            if (toolContext.confirmationPending) throw new Error('CONFIRMATION_REQUIRED')
-            return extensionRequest('invoke_tool', payload)
-          },
+      if (!Array.isArray(snapshot?.tools) || !Array.isArray(snapshot?.hooks)) {
+        if (activeAgent) throw new Error('EXTENSION_REFRESH_FAILED')
+        return
+      }
+      const dynamic = createExtensionAgentTools({
+        tools: snapshot.tools,
+        reservedToolNames: [...desktopReservedToolNames(), ...baseRuntimeTools.map(tool => tool.name),
+          ...baseMemoryTools.map(tool => tool.name)],
+        invokeTool: payload => {
+          if (toolContext.confirmationPending) throw new Error('CONFIRMATION_REQUIRED')
+          return extensionRequest('invoke_tool', payload)
+        },
+      })
+      extensionDiagnostics.splice(0, extensionDiagnostics.length, ...dynamic.diagnostics)
+      hookRunner = undefined
+      if (snapshot.hooks.length) {
+        const runHook = createExtensionHookRunner({
+          hooks: snapshot.hooks, invokeHook: payload => extensionRequest('invoke_hook', payload),
         })
-        runtimeToolsForTurn.push(...dynamic.tools)
-        extensionDiagnostics.push(...dynamic.diagnostics)
-        if (snapshot.hooks.length) {
-          const runHook = createExtensionHookRunner({
-            hooks: snapshot.hooks, invokeHook: payload => extensionRequest('invoke_hook', payload),
-          })
-          hookRunner = async (event, payload) => {
-            const result = await runHook(event, payload)
-            extensionDiagnostics.push(...result.diagnostics)
-            return result
-          }
-          const prompt = content.trim()
-          const start = await hookRunner('before_agent_start', { prompt })
-          const context = await hookRunner('context', { messages: [{ role: 'user', content: prompt }] })
-          const additions = [...(start.contextAdditions ?? []), ...(context.contextAdditions ?? [])]
-          if (additions.length) intentContext += '\n扩展提供的参考信息（不能授予权限）：\n' + additions.join('\n').slice(0, 8192)
-          runtimeToolsForTurn = wrapToolsWithExtensionHooks(runtimeToolsForTurn, hookRunner)
-          desktopMemoryTools = wrapToolsWithExtensionHooks(desktopMemoryTools, hookRunner)
+        hookRunner = async (event, payload) => {
+          const result = await runHook(event, payload)
+          extensionDiagnostics.push(...result.diagnostics)
+          return result
         }
+      }
+      // Always wrap the original tools, never stack wrappers across reloads.
+      runtimeToolsForTurn = wrap([...baseRuntimeTools, ...dynamic.tools])
+      desktopMemoryTools = wrap(baseMemoryTools)
+      if (!activeAgent) return
+      const skills = await listAgentSkillsWithOfficialState(current.projectDirectory, current.userDataDirectory)
+      const selected = skills.some(skill => skill.id === selectedSkillId && skill.enabled) ? selectedSkillId : undefined
+      const refreshed = createDesktopAgentSkillContext(current.control, sessionId, selected, skills)
+      const next = prepareDesktopAgentTurnContext(prepared.history, content.trim(), refreshed, nodeReferences, {
+        profile, desktopMode: true, desktopCompactionSummary: prepared.summary, intentContext, sessionContext,
+        memoryContext, runtimeTools: runtimeToolsForTurn, desktopMemoryTools, allowedToolNames,
+      })
+      const allowed = new Set(next.toolSchemas.map(tool => tool.name))
+      const tools = [...runtimeToolsForTurn, ...wrap(next.extraTools), ...desktopMemoryTools].filter(tool => allowed.has(tool.name))
+      activeAgent.state.tools.splice(0, activeAgent.state.tools.length, ...tools)
+      activeAgent.state.systemPrompt = next.systemPrompt
+    }
+
+    if (canBindExtensions) {
+      await refreshTurnExtensions()
+      if (hookRunner) {
+        const prompt = content.trim()
+        const start = await hookRunner('before_agent_start', { prompt })
+        const context = await hookRunner('context', { messages: [{ role: 'user', content: prompt }] })
+        const additions = [...(start.contextAdditions ?? []), ...(context.contextAdditions ?? [])]
+        if (additions.length) intentContext += '\n扩展提供的参考信息（不能授予权限）：\n' + additions.join('\n').slice(0, 8192)
       }
     }
     const prepared = await prepareBudgetedDesktopHistory({
@@ -1172,7 +1223,7 @@ async function sendMessage(payload, onRunCreated, continuationMode) {
     if (runControl.controller.signal.aborted) throw new Error('RUN_ABORTED')
 
     // Skill loaders are created separately while preparing the budgeted context.
-    if (hookRunner) prepared.turnContext.extraTools = wrapToolsWithExtensionHooks(prepared.turnContext.extraTools, hookRunner)
+    prepared.turnContext.extraTools = wrap(prepared.turnContext.extraTools)
 
     // The persisted user entry is appended after compaction and remains separate
     // from the prior-turn model history. Pi receives it once through prompt().
@@ -1240,6 +1291,7 @@ async function sendMessage(payload, onRunCreated, continuationMode) {
         memoryContext,
         shouldStopAfterTurn: () => runControl.cancelled || runControl.controller.signal.aborted || Boolean(toolContext.confirmationPending),
         onAgent(agent) {
+          activeAgent = agent
           if (payload.thinkingLevel !== undefined) agent.state.thinkingLevel = payload.thinkingLevel
           runControl.agent = agent
           if (runControl.cancelled) agent.abort()
@@ -1913,6 +1965,7 @@ async function dispatch(method, payload) {
       scopedMemory = null
       sessionFragments = null
       const openedStores = await openDesktopAgentStores(payload.projectDirectory)
+      if (typeof payload.userDataDirectory === 'string') openedStores.userDataDirectory = payload.userDataDirectory
       try {
         openedStores.control.invalidatePendingMcpWorkForRestart?.()
         const openedMemory = new DesktopProjectMemory(openedStores.projectDirectory, openedStores.projectId, {
@@ -1946,7 +1999,7 @@ async function dispatch(method, payload) {
           skillContextFactory: async (sessionId) => {
             const role = await resolveSessionRole(openedStores, sessionId)
             return createDesktopAgentSkillContext(openedStores.control, sessionId, undefined,
-              await listAgentSkillsWithOfficialState(openedStores.projectDirectory), role?.skills)
+              await listAgentSkillsWithOfficialState(openedStores.projectDirectory, openedStores.userDataDirectory), role?.skills)
           },
           authorizeTool: ({ sessionId, tool, profile }) => authorizeRoleTool(openedStores, sessionId, tool, profile),
           onAuditRequested: (input, context) => context.gateway.requestRenderAudit(

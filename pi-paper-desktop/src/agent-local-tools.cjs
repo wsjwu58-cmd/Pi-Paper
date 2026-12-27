@@ -32,6 +32,9 @@ const AGENT_CORE_ERROR_CODES = new Set([
   'REQUEST_CANCELLED', 'TASK_NOT_FOUND', 'TASK_PROJECT_CONTEXT_CHANGED', 'UNSUPPORTED_MODALITY',
   'UNSUPPORTED_REFERENCE_MEDIA', 'VERSION_CONFLICT', 'RUN_ABORTED', 'AGENT_MODE_INVALID',
   'EXTENSION_NOT_TRUSTED', 'EXTENSION_PATH_INVALID', 'EXTENSION_PATH_CONFLICT', 'EXTENSION_TOOL_FAILED',
+  'EXTENSION_AMBIGUOUS', 'NODE_TYPE_NOT_REGISTERED', 'UNKNOWN_EXTENSION_COMMAND', 'EXTENSION_CHANGED',
+  'INCOMPATIBLE_CUSTOM_PORT', 'CUSTOM_INPUT_MISSING', 'INVALID_SELECTION', 'NODE_NOT_FOUND', 'INVALID_CUSTOM_NODE',
+  'INVALID_MIGRATION_SOURCE', 'NODE_ALREADY_MIGRATED', 'INVALID_NODE_FIELD', 'INVALID_NODE_VALUES', 'BATCH_LIMIT_EXCEEDED',
   'MARKETPLACE_PACKAGE_INVALID', 'MARKETPLACE_DRAFT_CHANGED', 'MARKETPLACE_VERSION_CONFLICT',
   'MARKETPLACE_COMPONENT_NOT_AVAILABLE', 'MARKETPLACE_SECRET_REJECTED', 'MARKETPLACE_MODEL_PARAMETERS_UNSUPPORTED',
   'MARKETPLACE_PACKAGE_NOT_FOUND', 'MARKETPLACE_COMPONENT_NOT_INSTALLED', 'CANVAS_NOT_READY',
@@ -69,25 +72,35 @@ function createAgentLocalToolClient(parentPort, timeoutMs = 30_000) {
     if (!request) return
     clearTimeout(request.timer)
     pending.delete(message.requestId)
+    request.cleanup()
     if (message.ok) request.resolve(message.result)
     else request.reject(new Error(typeof message.errorCode === 'string' ? message.errorCode : 'AGENT_LOCAL_CORE_FAILED'))
   }
   parentPort.on('message', onMessage)
 
   return {
-    request(method, payload, requestTimeoutMs = timeoutMs) {
+    request(method, payload, requestTimeoutMs = timeoutMs, signal) {
       if (closed) return Promise.reject(new Error('AGENT_LOCAL_CORE_CLIENT_CLOSED'))
       if (!ALLOWED_AGENT_CORE_METHODS.has(method)) return Promise.reject(new Error('AGENT_LOCAL_CORE_METHOD_UNSUPPORTED'))
       const requestId = `agent-core-${nextRequestId++}`
       return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-          pending.delete(requestId)
-          reject(new Error('AGENT_LOCAL_CORE_TIMEOUT'))
-        }, requestTimeoutMs)
-        pending.set(requestId, { resolve, reject, timer })
+        signal?.throwIfAborted()
+        const cancel = (code) => {
+          if (!pending.delete(requestId)) return
+          clearTimeout(timer)
+          cleanup()
+          reject(new Error(code))
+          if (signal) parentPort.postMessage({ kind: 'agent-local-core-cancel', requestId })
+        }
+        const abort = () => cancel('RUN_ABORTED')
+        const cleanup = () => signal?.removeEventListener('abort', abort)
+        const timer = setTimeout(() => cancel('AGENT_LOCAL_CORE_TIMEOUT'), requestTimeoutMs)
+        pending.set(requestId, { resolve, reject, timer, cleanup })
+        signal?.addEventListener('abort', abort, { once: true })
         try {
           parentPort.postMessage({ kind: 'agent-local-core-request', requestId, method, payload })
         } catch {
+          cleanup()
           clearTimeout(timer)
           pending.delete(requestId)
           reject(new Error('AGENT_LOCAL_CORE_UNAVAILABLE'))
@@ -100,6 +113,7 @@ function createAgentLocalToolClient(parentPort, timeoutMs = 30_000) {
       parentPort.removeListener?.('message', onMessage)
       for (const [requestId, request] of pending) {
         clearTimeout(request.timer)
+        request.cleanup()
         request.reject(new Error('AGENT_LOCAL_CORE_CLIENT_CLOSED'))
         pending.delete(requestId)
       }

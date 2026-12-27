@@ -332,7 +332,7 @@ export async function runDramaTurn(
 			for (const captured of events.slice(before)) await hooks.onEvent(captured);
 		}
 	});
-	const deadline = Date.now() + MODEL_TURN_TIMEOUT_MS;
+	let deadline = Date.now() + MODEL_TURN_TIMEOUT_MS;
 	const continuationText: string[] = [];
 	let continuationCount = 0;
 	let outputLimitReached = false;
@@ -344,7 +344,15 @@ export async function runDramaTurn(
 		recoveryState.lastTurnContext = undefined;
 		const turn = nextPrompt === undefined ? agent.continue() : agent.prompt(nextPrompt);
 		nextPrompt = undefined;
-		await awaitAgentTurn(turn, () => agent.abort(), remainingMs);
+		await awaitAgentTurn(
+			turn,
+			() => agent.abort(),
+			remainingMs,
+			hooks.desktopMode ? agent : undefined,
+			(elapsed) => {
+				deadline += elapsed;
+			},
+		);
 
 		const completedTurn = getLastTurnContext();
 		if (
@@ -559,13 +567,39 @@ export function forceInitialToolCall(
 	};
 }
 
-export function awaitAgentTurn<T>(turn: Promise<T>, abort: () => void, timeoutMs: number): Promise<T> {
+export function awaitAgentTurn<T>(
+	turn: Promise<T>,
+	abort: () => void,
+	timeoutMs: number,
+	agent?: Agent,
+	onToolTime?: (elapsed: number) => void,
+): Promise<T> {
 	return new Promise<T>((resolve, reject) => {
-		const timeout = setTimeout(() => {
+		let deadline = Date.now() + timeoutMs;
+		let toolStart: number | undefined;
+		const expire = () => {
 			abort();
 			reject(new AgentRuntimeError("MODEL_TIMEOUT", "文本模型响应超时"));
-		}, timeoutMs);
-		void turn.then(resolve, reject).finally(() => clearTimeout(timeout));
+		};
+		let timeout = setTimeout(expire, timeoutMs);
+		// Desktop tools run sequentially with their own RPC deadlines. Charge
+		// only model time, including retries, against the shared turn budget.
+		const unsubscribe = agent?.subscribe((event) => {
+			if (event.type === "tool_execution_start") {
+				clearTimeout(timeout);
+				toolStart = Date.now();
+			} else if (event.type === "tool_execution_end" && toolStart !== undefined) {
+				const elapsed = Date.now() - toolStart;
+				toolStart = undefined;
+				onToolTime?.(elapsed);
+				deadline += elapsed;
+				timeout = setTimeout(expire, Math.max(0, deadline - Date.now()));
+			}
+		});
+		void turn.then(resolve, reject).finally(() => {
+			clearTimeout(timeout);
+			unsubscribe?.();
+		});
 	});
 }
 
@@ -625,7 +659,7 @@ export function captureEvent(
 			type: "tool",
 			toolName: event.toolName,
 			details: event.result,
-			ok: !event.isError,
+			ok: !event.isError && !(event.toolName === "extension_run_node" && event.result?.details?.status === "failed"),
 			...(event.isError ? { errorCode: toolErrorCode(event.result) } : {}),
 		});
 	}

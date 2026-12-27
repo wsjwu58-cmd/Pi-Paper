@@ -2,7 +2,7 @@ import type { AgentEvent, AgentOptions, AgentTool } from "@earendil-works/pi-age
 import { type AssistantMessage, createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { streamSimple } from "@earendil-works/pi-ai/compat";
 import { Type } from "typebox";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
 	type AgentRuntimeHooks,
 	type AgentSkillContext,
@@ -240,6 +240,35 @@ describe("Pi runtime event mapping", () => {
 			),
 		).rejects.toMatchObject({ code: "MODEL_TIMEOUT" });
 		expect(aborted).toBe(true);
+	});
+
+	it("excludes tool time from the model deadline, then bounds a stalled model", async () => {
+		vi.useFakeTimers();
+		try {
+			const faux = createFauxRuntime([
+				assistantResponse([{ type: "toolCall", id: "long", name: "extension_run_node", arguments: {} }], "toolUse"),
+			]);
+			const streamFn: AgentOptions["streamFn"] = (...args) =>
+				faux.requests.length ? createAssistantMessageEventStream() : faux.streamFn(...args);
+			const execute = vi.fn(async () => {
+				await new Promise((resolve) => setTimeout(resolve, 300_000));
+				return { content: [{ type: "text" as const, text: "ok" }], details: {} };
+			});
+			const turn = runDesktopTurn(streamFn, {
+				runtimeTools: [
+					{ name: "extension_run_node", label: "run", description: "run", parameters: Type.Object({}), execute },
+				],
+			});
+			const timedOut = expect(turn).rejects.toMatchObject({ code: "MODEL_TIMEOUT" });
+			await vi.advanceTimersByTimeAsync(300_001);
+			expect(execute).toHaveBeenCalledTimes(1);
+			expect(execute.mock.settledResults[0].type).toBe("fulfilled");
+			expect(vi.getTimerCount()).toBeGreaterThan(0);
+			await vi.advanceTimersByTimeAsync(240_000);
+			await timedOut;
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it("preserves a structured tool error code for the run lifecycle", () => {

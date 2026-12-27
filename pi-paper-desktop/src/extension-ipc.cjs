@@ -84,7 +84,8 @@ function createExtensionRpc({ core, activeDirectory, send, approve, submit, list
       const project = await scope(ctx)
       const { method, args, extensionId, signal } = ctx
       const requestId = randomUUID()
-      const event = { ...project, requestId, method, args, extensionId }
+      const event = { ...project, requestId, method, args, extensionId,
+        ...(ctx.generation ? { generation: ctx.generation } : {}) }
       if (method === 'notify') { send('ui-prompt', event); return null }
       return new Promise((resolve, reject) => {
         const abort = () => {

@@ -16,26 +16,42 @@ function Prompt({ request, respond }: { request: DesktopExtensionPrompt; respond
   const choices = options.options ?? second
   const [values, setValues] = useState(() => ({ ...schemaDefaults(schema), ...record(options.values ?? third) }))
   const [input, setInput] = useState(String(options.defaultValue ?? ''))
-  const { method } = request
-  return <div className="fixed inset-0 z-[500] grid place-items-center bg-black/40 p-6" onKeyDown={e => {
-    e.stopPropagation()
-    if (e.key === 'Escape') respond(null, true)
-  }}>
-    <section role="dialog" aria-modal="true" className="max-h-full w-full max-w-md space-y-4 overflow-auto rounded-2xl bg-white p-5 text-sm shadow-xl">
-      <p className="text-xs text-[#777]">{request.extensionId}</p>
-      <h3 className="font-bold">{String(options.title ?? (typeof first === 'string' ? first : method))}</h3>
-      <p className="whitespace-pre-wrap">{String(options.message ?? (method === 'confirm' ? second ?? '' : ''))}</p>
+  const { method, generation } = request
+  const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const element = dialog.current!
+    element.showModal()
+    return () => element.close()
+  }, [])
+  return <dialog ref={dialog} aria-labelledby="extension-prompt-title"
+    className="m-auto max-h-[85vh] w-[min(30rem,92vw)] overflow-auto rounded-2xl border border-vp-line bg-vp-paper p-0 text-sm text-vp-body shadow-2xl backdrop:bg-black/50"
+    onCancel={event => { event.preventDefault(); respond(null, true) }}
+    onKeyDown={event => event.stopPropagation()}>
+    <div className="space-y-4 p-6 [overflow-wrap:anywhere]">
+      <header className="space-y-1">
+        <p className="text-xs font-medium text-vp-caption">{request.extensionId}</p>
+        <h3 id="extension-prompt-title" className="text-lg font-semibold text-vp-heading">{String(options.title ?? (typeof first === 'string' ? first : method))}</h3>
+      </header>
+      {generation ? <>
+        <dl className="divide-y divide-vp-divider rounded-xl bg-vp-panel px-4">
+          {generation.fields.map(([label, value]) => <div key={label} className="grid grid-cols-[6rem_minmax(0,1fr)] gap-3 py-3">
+            <dt className="text-vp-caption">{label}</dt>
+            <dd className="max-h-40 overflow-auto whitespace-pre-wrap text-vp-ink">{value}</dd>
+          </div>)}
+        </dl>
+        <p className="rounded-xl bg-vp-tint px-4 py-3 leading-relaxed text-vp-accent">{generation.disclosure}</p>
+      </> : <p className="whitespace-pre-wrap">{String(options.message ?? (method === 'confirm' ? second ?? '' : ''))}</p>}
       {method === 'form' && <ExtensionFields schema={schema} values={values} onChange={setValues} />}
-      {method === 'input' && <input autoFocus className="w-full rounded-lg border p-2" placeholder={String(options.placeholder ?? second ?? '')} value={input} onChange={e => setInput(e.target.value)} />}
+      {method === 'input' && <input autoFocus className="w-full rounded-lg border border-vp-line-strong bg-vp-panel p-2 text-vp-ink" placeholder={String(options.placeholder ?? second ?? '')} value={input} onChange={e => setInput(e.target.value)} />}
       {method === 'select' && Array.isArray(choices) && choices.map((item, i) =>
-        <button key={i} className="block w-full rounded-lg border p-2 text-left hover:bg-gray-50" onClick={() => respond(record(item).value ?? item)}>{String(record(item).label ?? item)}</button>)}
-      <div className="flex justify-end gap-3">
-        <button onClick={() => respond(null, true)}>{uiText('取消')}</button>
-        {method !== 'select' && <button className="rounded-lg bg-black px-4 py-2 text-white"
-          onClick={() => respond(method === 'form' ? values : method === 'confirm' ? true : input)}>{uiText('确认')}</button>}
-      </div>
-    </section>
-  </div>
+        <button key={i} className="block w-full rounded-lg border border-vp-line p-2 text-left hover:bg-vp-inset" onClick={() => respond(record(item).value ?? item)}>{String(record(item).label ?? item)}</button>)}
+    </div>
+    <footer className="sticky bottom-0 flex justify-end gap-2 border-t border-vp-line bg-vp-paper px-6 py-4">
+      <button autoFocus={method === 'confirm'} className="rounded-lg px-4 py-2 hover:bg-vp-inset" onClick={() => respond(null, true)}>{uiText('取消')}</button>
+      {method !== 'select' && <button className="rounded-lg bg-vp-selected px-4 py-2 font-medium text-white hover:brightness-110"
+        onClick={() => respond(method === 'form' ? values : method === 'confirm' ? true : input)}>{generation?.confirmLabel ?? uiText('确认')}</button>}
+    </footer>
+  </dialog>
 }
 
 export function ExtensionPrompts({ projectId }: { projectId: string }) {
@@ -62,11 +78,12 @@ export function ExtensionPrompts({ projectId }: { projectId: string }) {
     return () => {
       unsubscribe()
       for (const requestId of pending) void bridge.respondUiPrompt({ requestId, cancelled: true })
+      pending.clear()
     }
   }, [projectId])
   const current = queue[0]
   return current ? <Prompt key={current.requestId} request={current} respond={(value, cancelled) => {
-    outstanding.current.delete(current.requestId)
+    if (!outstanding.current.delete(current.requestId)) return
     setQueue(items => items.slice(1))
     void window.vibepaperDesktop?.extensions.respondUiPrompt({ requestId: current.requestId, value, cancelled })
   }} /> : null

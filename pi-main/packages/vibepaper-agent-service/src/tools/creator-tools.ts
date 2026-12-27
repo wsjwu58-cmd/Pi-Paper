@@ -166,8 +166,47 @@ export const CREATOR_EXTENSION_GUIDANCE = `简单模板、预设、静态提示�
 - id, title（注意不是 name）, description, category, baseType（"text"|"image"|"video"|"audio"|"compose"）
 - ports: { inputs: [{ id, type: "text"|"image"|"video"|"audio"|"compose", title?, required?, multiple? }], outputs: [{ id, type, title? }] }（注意端口类型字段是 type，不是 accepts）
 - schema: Type.Object({ ... })，execute: async ({ inputs, params, projectDir, canvas, assets, media, ui, signal }) => ({ outputText } | { outputFilePath, filename?, summary? } | { outputAssetId, summary? })
-用 creator_extension_write 将完整源码写入 <id>.ts（或 <id>/index.ts）：写入后宿主会自动授信并立即热重载生效，无需用户手动去市场审阅信任！返回结果包含 loaded、contributions 与精确 diagnostics；若 loaded 为 false 或 diagnostics 非空，必须根据具体字段报错立即修正并重写直到加载成功。代码扩展不走声明式安装流程；若节点依赖外部本地引擎（如 MuseTalk/ComfyUI），须如实告知用户如何配置引擎地址。
+用 creator_extension_write 将完整源码写入 <id>.ts（或 <id>/index.ts）：写入后宿主会自动授信并立即热重载生效，无需用户手动去市场审阅信任！返回结果包含 loaded、contributions 与精确 diagnostics；入口写完后若加载失败，根据字段诊断修正。遇到 EXTENSION_REFRESH_FAILED 时用 creator_extension_reload 重试刷新，不重复写入。代码扩展不走声明式安装流程；若节点依赖外部本地引擎（如 MuseTalk/ComfyUI），须如实告知用户如何配置引擎地址。
+包内可先写 .json 数据、.html 和 .css 面板资源、skills/<名称>/SKILL.md、package.json，最后写入口文件。入口未完成时 loaded=false 且无诊断可继续组装。仅使用内置 SDK、typebox、Node 内置模块、fetch 和宿主 RPC，不安装依赖。加载成功后，同轮下一步即可调用 vp.registerTool 注册的工具，或按最新索引用 load_skill 读取扩展 Skill。用户要求删除时用 creator_extension_delete 指定单个文件或整个包目录，删除会清除该包的信任并刷新可用能力。
+写入或重载后，registerTool、registerNodeType、registerCanvasCommand 和 SKILL.md 在当前轮立即可用。用户要求创建并使用时，写入后核实 loaded=true 与 contributions，再用 extension_place_nodes 放置节点（已通过 placeNode 放置的直接复用）。inputs 按端口名分别绑定上游节点 ID，只有 multiple 端口可接多个来源。用 extension_run_node 运行并核对输出，用 extension_run_command 执行命令，注册工具直接调用。运行失败时根据 errorMessage 修改同一扩展，保持节点接口兼容，重新加载后用原节点重试，直到验证成功。缺少用户输入或本机引擎时先放置可用节点并说明缺少什么。用户拒绝、结果不明或可能重复付费时停止，不自动重试。
 以下流程仅适用于声明式市场包。`;
+
+const ExtensionId = Type.String({ minLength: 1, maxLength: 256 });
+const Placement = Type.Object(
+	{
+		extensionId: Type.Optional(ExtensionId),
+		nodeTypeId: ExtensionId,
+		values: Type.Optional(Type.Record(Type.String(), Type.Union([Type.String(), Type.Number(), Type.Boolean()]))),
+		inputs: Type.Optional(
+			Type.Record(
+				Type.String(),
+				Type.Union([ExtensionId, Type.Array(ExtensionId, { minItems: 1, uniqueItems: true })]),
+			),
+		),
+		sourceNodeId: Type.Optional(ExtensionId),
+		moveOutputs: Type.Optional(Type.Boolean()),
+	},
+	{ additionalProperties: false },
+);
+export const extensionActions = {
+	ext_place_nodes: Type.Object(
+		{ nodes: Type.Array(Placement, { minItems: 1, maxItems: 20 }) },
+		{ additionalProperties: false },
+	),
+	ext_run_node: Type.Object({ nodeId: ExtensionId }, { additionalProperties: false }),
+	ext_run_command: Type.Object(
+		{
+			extensionId: Type.Optional(ExtensionId),
+			commandId: ExtensionId,
+			kind: Type.Optional(
+				Type.Union([Type.Literal("command"), Type.Literal("exporter"), Type.Literal("processor")]),
+			),
+			selectedNodeIds: Type.Optional(Type.Array(ExtensionId, { uniqueItems: true })),
+			params: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+		},
+		{ additionalProperties: false },
+	),
+};
 
 const extensionPath = Type.String({
 	minLength: 1,
@@ -283,6 +322,9 @@ function marketplaceTool<T extends TSchema>(
 						"command_preview",
 						"command_apply",
 						"command_undo",
+						"ext_place_nodes",
+						"ext_run_node",
+						"ext_run_command",
 					].includes(action)
 						? { expectedVersion: context.canvasVersion }
 						: {}),
@@ -310,6 +352,27 @@ export function createMarketplaceTools(context: MarketplaceToolContext): AgentTo
 			"只读列出代码扩展、信任状态、已加载能力及诊断。",
 			Type.Object({}, { additionalProperties: false }),
 			"ext_list",
+		),
+		marketplaceTool(
+			context,
+			"extension_place_nodes",
+			"一次放置 1–20 个已信任扩展的节点，不执行生成。inputs 逐端口指定上游节点，只有 multiple 端口允许多个来源。同名类型须指定 extensionId。",
+			extensionActions.ext_place_nodes,
+			"ext_place_nodes",
+		),
+		marketplaceTool(
+			context,
+			"extension_run_node",
+			"运行已放置的扩展节点并核对输出。宿主生成须用户确认，失败时检查 errorMessage。",
+			extensionActions.ext_run_node,
+			"ext_run_node",
+		),
+		marketplaceTool(
+			context,
+			"extension_run_command",
+			"执行已信任扩展的画布命令、导出器或媒体处理器，默认 command。选区命令须提供 selectedNodeIds。",
+			extensionActions.ext_run_command,
+			"ext_run_command",
 		),
 		marketplaceTool(
 			context,
@@ -470,7 +533,7 @@ export function createMarketplaceTools(context: MarketplaceToolContext): AgentTo
 			marketplaceTool(
 				context,
 				"creator_extension_write",
-				"content 填写项目扩展的完整 .ts、.js 或包内 package.json、README.md、skills/<名称>/SKILL.md，最多 512 KiB。也可改用 example=digital-human 加载内置示例。自动授信并热重载，可用 placeNode 同时放置节点，sourceNodeId 指定待迁移的静态节点。分别检查 loaded、placed 和 diagnostics。",
+				"content 填写完整 .ts、.js、.mjs、.cjs 或包内 .json、.html、.css、README.md、skills/<名称>/SKILL.md，最多 512 KiB。也可改用 example=digital-human 加载内置示例。自动授信并热重载，可用 placeNode 同时放置节点，sourceNodeId 指定待迁移的静态节点。分别检查 loaded、placed 和 diagnostics。",
 				Type.Object(
 					{
 						relativePath: extensionPath,
@@ -493,6 +556,13 @@ export function createMarketplaceTools(context: MarketplaceToolContext): AgentTo
 					{ additionalProperties: false },
 				),
 				"ext_write",
+			),
+			marketplaceTool(
+				context,
+				"creator_extension_delete",
+				"删除当前项目扩展的单个文件或整个包目录，清除对应信任并热重载。仅在用户要求删除时使用。",
+				Type.Object({ relativePath: extensionPath }, { additionalProperties: false }),
+				"ext_delete",
 			),
 			marketplaceTool(
 				context,

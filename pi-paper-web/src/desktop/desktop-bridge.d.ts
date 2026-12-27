@@ -922,7 +922,7 @@ export interface DesktopAgentSkill {
   name: string
   description: string
   instructions: string
-  source: 'builtin' | 'system_dynamic' | 'project' | 'marketplace'
+  source: 'builtin' | 'system_dynamic' | 'project' | 'marketplace' | 'extension'
   category: string
   version: number
   enabled: boolean
@@ -1273,6 +1273,7 @@ export interface DesktopExtensionPrompt {
   canvasId: string
   extensionId: string
   method: 'notify' | 'confirm' | 'select' | 'input' | 'form'
+  generation?: { fields: [string, string][]; disclosure: string; confirmLabel: string }
   args: unknown[]
   dismissed?: boolean
 }

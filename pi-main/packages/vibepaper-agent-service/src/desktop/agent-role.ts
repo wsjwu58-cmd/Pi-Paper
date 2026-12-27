@@ -45,12 +45,20 @@ export function desktopRoleToolNames(role: DesktopAgentRole, hostProfile: AgentP
 				"marketplace_preview",
 				"marketplace_command_apply",
 				"marketplace_command_undo",
+				"extension_run_command",
 			].includes(tool) &&
 			(!contexts.has("canvas") || !contexts.has("selection"))
 		)
 			return false;
 		if (
-			["get_canvas_summary", "get_node_detail", "check_task_status", "search_assets"].includes(tool) &&
+			[
+				"get_canvas_summary",
+				"get_node_detail",
+				"check_task_status",
+				"search_assets",
+				"extension_place_nodes",
+				"extension_run_node",
+			].includes(tool) &&
 			!contexts.has("canvas")
 		)
 			return false;

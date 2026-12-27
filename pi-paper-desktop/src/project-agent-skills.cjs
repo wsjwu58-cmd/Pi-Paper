@@ -5,6 +5,8 @@ const { loadSkillsFromDir } = require('../../pi-main/packages/coding-agent/src/c
 const { parseFrontmatter } = require('../../pi-main/packages/coding-agent/src/utils/frontmatter.ts')
 const { stringify } = require('../../pi-main/node_modules/yaml')
 const { listMarketplaceSkills, readState } = require('./marketplace-storage.cjs')
+const { discoverExtensions } = require('./extension-discovery.cjs')
+const { createExtensionTrustStore } = require('./extension-trust.cjs')
 const { SYSTEM_SKILLS } = require('../../pi-main/packages/vibepaper-agent-service/src/domain/skill-manifest.ts')
 
 const MAX_SKILL_BYTES = 512 * 1024
@@ -152,7 +154,62 @@ function toProjectSkill(skill, skillsRoot, rawContent) {
   }
 }
 
-async function listProjectFileSkills(projectDirectory) {
+function extensionSkillRoots(files) {
+  const roots = new Set(['skills'])
+  const manifest = JSON.parse(files.get('package.json')?.toString('utf8') ?? '{}')
+  for (const list of [manifest.pi?.skills, manifest.vibepaper?.skills]) {
+    if (!Array.isArray(list)) continue
+    for (const item of list) {
+      if (typeof item !== 'string' || !item || /[\\:\0]/.test(item) || item.startsWith('/') || item.split('/').includes('..')) continue
+      roots.add(path.posix.normalize(item).replace(/\/$/, ''))
+    }
+  }
+  return roots
+}
+
+async function listTrustedExtensionSkills(projectDirectory, userDataDirectory) {
+  if (!userDataDirectory) return []
+  const store = createExtensionTrustStore(userDataDirectory)
+  const options = { userDataDirectory, projectDirectory }
+  const { extensions } = await discoverExtensions({ ...options, includeSkillFiles: true })
+  const skills = []
+  const packages = extensions.filter(item => [...item.skillFiles.keys()].some(name => name !== 'package.json'))
+  if (!packages.length) return []
+  for (const extension of await store.evaluate(packages)) {
+    if (extension.status !== 'trusted') continue
+    const { scope, extensionId, canonicalPath, digest, skillFiles } = extension
+    const roots = extensionSkillRoots(skillFiles)
+    for (const [file, bytes] of skillFiles) {
+      if (path.posix.basename(file) !== 'SKILL.md' || bytes.length > MAX_SKILL_BYTES) continue
+      if (![...roots].some(root => root === '.' || file === root || file.startsWith(root + '/'))) continue
+      try {
+        const { frontmatter, body } = parseFrontmatter(bytes.toString('utf8'))
+        const metadata = skillMetadata(frontmatter)
+        const folder = file === 'SKILL.md' ? path.basename(canonicalPath) : path.posix.basename(path.posix.dirname(file))
+        const name = normalizeDisplayName(asText(metadata.displayName) || asText(frontmatter.name) || folder)
+        // Hash the original relative identity, not the mutable content or absolute project path.
+        const suffix = crypto.createHash('sha256').update(JSON.stringify([extensionId, file])).digest('hex').slice(0, 16)
+        const id = ['ext', scope, slugify(path.basename(canonicalPath)), slugify(folder), suffix].join('-')
+        const skill = {
+          id, key: id, name, description: normalizeDescription(frontmatter.description, name),
+          instructions: normalizeInstructions(body), source: 'extension', enabled: true,
+          category: SKILL_CATEGORIES.has(metadata.category) ? metadata.category : 'general', version: 1,
+        }
+        // An old loader must fail closed after a manual edit or revocation.
+        // Keep the callback out of structured-clone IPC responses.
+        Object.defineProperty(skill, 'isAvailable', { value: async () => {
+          const current = (await discoverExtensions(options)).extensions.find(item =>
+            item.canonicalPath === canonicalPath && item.extensionId === extensionId && item.digest === digest)
+          return Boolean(current && (await store.evaluate([current]))[0].status === 'trusted')
+        } })
+        skills.push(skill)
+      } catch { /* A malformed Skill must not hide the rest of a trusted package. */ }
+    }
+  }
+  return skills
+}
+
+async function listProjectFileSkills(projectDirectory, userDataDirectory) {
   const skillsRoot = await projectSkillRoot(projectDirectory)
   await assertNoSymlinks(skillsRoot)
   const loaded = loadSkillsFromDir({ dir: skillsRoot, source: 'project' })
@@ -170,11 +227,13 @@ async function listProjectFileSkills(projectDirectory) {
       throw error
     }
   }
-  return skills
+  const localIds = new Set(skills.map(skill => skill.id))
+  const extensionSkills = await listTrustedExtensionSkills(projectDirectory, userDataDirectory)
+  return [...skills, ...extensionSkills.filter(skill => !localIds.has(skill.id))]
 }
 
-async function listProjectAgentSkills(projectDirectory, keyword) {
-  const skills = [...await listProjectFileSkills(projectDirectory), ...await listMarketplaceSkills(projectDirectory)]
+async function listProjectAgentSkills(projectDirectory, keyword, userDataDirectory) {
+  const skills = [...await listProjectFileSkills(projectDirectory, userDataDirectory), ...await listMarketplaceSkills(projectDirectory)]
   const normalizedKeyword = typeof keyword === 'string' ? keyword.trim().toLocaleLowerCase() : ''
   return skills.filter((skill) => !normalizedKeyword || [skill.id, skill.name, skill.description, skill.instructions]
     .some((value) => value.toLocaleLowerCase().includes(normalizedKeyword)))
@@ -186,8 +245,8 @@ function getOfficialSkillDefinitions() {
   return SYSTEM_SKILLS.map((skill) => ({ ...skill }))
 }
 
-async function listAgentSkillsWithOfficialState(projectDirectory) {
-  const [skills, state] = await Promise.all([listProjectAgentSkills(projectDirectory), readState(projectDirectory)])
+async function listAgentSkillsWithOfficialState(projectDirectory, userDataDirectory) {
+  const [skills, state] = await Promise.all([listProjectAgentSkills(projectDirectory, undefined, userDataDirectory), readState(projectDirectory)])
   const disabled = new Set(state.disabledOfficialSkillIds ?? [])
   const official = SYSTEM_SKILLS.map((skill) => ({
     id: skill.key, key: skill.key, name: skill.name, description: skill.description,

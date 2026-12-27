@@ -79,7 +79,8 @@ async function importAssetFile(core, projectId, sourcePath, assetKind = 'local',
   return asset
 }
 
-async function executeExtensionNode({ core, extensionHostManager, directory, send }, { projectId, canvasId, nodeId, expectedVersion }) {
+async function executeExtensionNode({ core, extensionHostManager, directory, send, signal, timeoutMs = 1_020_000, check },
+  { projectId, canvasId, nodeId, expectedVersion }) {
   const scope = { projectId, canvasId }
   const canvas = await core.request('canvas:load', scope)
   if (canvas.version !== expectedVersion) throw new Error('CANVAS_VERSION_CONFLICT')
@@ -93,8 +94,10 @@ async function executeExtensionNode({ core, extensionHostManager, directory, sen
   if (!definition || definition.baseType !== node.type || !isDeepStrictEqual(definition.ports, ports)
       || !isDeepStrictEqual(definition.schema, custom.schema)) throw new Error('扩展不可用或节点定义已变更，请重新创建节点。')
   const inputs = await collectInputs(core, canvas, node, ports.inputs)
+  await check?.()
   const result = await extensionHostManager.executeNode({ extensionId, id, nodeId, expectedVersion, inputs, params: values },
-    { directory, snapshot, timeoutMs: 1_020_000 })
+    { directory, snapshot, signal, timeoutMs })
+  await check?.()
   const text = typeof result === 'string' ? result : result?.outputText
   const previous = await core.request('canvas:load', scope)
   if (previous.version !== expectedVersion) throw new Error('CANVAS_VERSION_CONFLICT')
@@ -120,6 +123,7 @@ async function executeExtensionNode({ core, extensionHostManager, directory, sen
   }
   Object.assign(node.data, patch)
   if (node.data.node) Object.assign(node.data.node, patch)
+  await check?.()
   const { version } = await core.request('canvas:save', { ...scope, expectedVersion, nodes: canvas.nodes, edges: canvas.edges })
   send?.('changed', { ...scope, canvasChanged: true, previous, version })
   const saved = await core.request('canvas:load', scope)

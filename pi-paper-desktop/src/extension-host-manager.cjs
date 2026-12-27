@@ -86,7 +86,9 @@ function createExtensionHostManager({
       if (!Number.isSafeInteger(message?.id)) return
       if (message.type === 'response') {
         const request = host.pending.get(message.id)
-        request?.finish(typeof message.error === 'string' ? new Error(message.error) : null, message.result)
+        const error = typeof message.error === 'string'
+          ? Object.assign(new Error(message.error), { code: 'EXTENSION_EXECUTION_FAILED' }) : null
+        request?.finish(error, message.result)
       } else if (message.type === 'host') {
         const reply = { type: 'hostResult', id: message.id }
         try {

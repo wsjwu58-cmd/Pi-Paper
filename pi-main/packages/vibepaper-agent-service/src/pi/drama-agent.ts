@@ -57,9 +57,17 @@ export function createDramaAgent(store: DramaStateStore | undefined, options: Cr
 			)
 		: [];
 	const tools = [...profileTools, ...desktopMemoryTools];
-	const allowedToolNames = new Set(tools.map((tool) => tool.name));
+	// Only the original profile/role-filtered host tools (including memory) can
+	// be rebound by name. New names must come from the desktop bridge.
+	const hostToolNames = new Set(
+		tools.filter((tool) => !isDesktopExtensionTool(tool, options.profile)).map((tool) => tool.name),
+	);
+	const isAllowed = (tool: AgentTool) =>
+		isDesktopExtensionTool(tool, options.profile)
+			? options.desktopMode && !hostToolNames.has(tool.name) && (!roleToolNames || roleToolNames.has(tool.name))
+			: hostToolNames.has(tool.name);
 
-	return new Agent({
+	const agent: Agent = new Agent({
 		initialState: {
 			...options.initialState,
 			systemPrompt: [
@@ -78,8 +86,14 @@ export function createDramaAgent(store: DramaStateStore | undefined, options: Cr
 		transformContext: options.transformContext,
 		toolExecution: "sequential",
 		shouldStopAfterTurn: options.shouldStopAfterTurn,
+		// Pi snapshots the tools and prompt at prompt() time. Preserve the loop's
+		// messages while picking up the latest bindings for the next model step.
+		prepareNextTurnWithContext: ({ context }) => ({
+			context: { ...context, systemPrompt: agent.state.systemPrompt, tools: agent.state.tools.filter(isAllowed) },
+		}),
 		beforeToolCall: async ({ toolCall }) => {
-			if (allowedToolNames.has(toolCall.name)) {
+			const live = agent.state.tools.find((tool) => tool.name === toolCall.name);
+			if (live && isAllowed(live)) {
 				try {
 					await options.authorizeToolCall?.(toolCall.name);
 					return undefined;
@@ -94,4 +108,5 @@ export function createDramaAgent(store: DramaStateStore | undefined, options: Cr
 			};
 		},
 	});
+	return agent;
 }

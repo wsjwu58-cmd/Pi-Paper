@@ -72,9 +72,9 @@ function createMarketplaceService(userDataDirectory, options = {}) {
       if (error.code === 'ENOENT') return null
       throw error
     })) {
-      const projectSkills = await listProjectFileSkills(projectDirectory)
+      const projectSkills = await listProjectFileSkills(projectDirectory, userDataDirectory)
       if (projectSkills.length) virtual.push({
-        id: PROJECT_SKILL_CATALOG, name: '本项目 Skill 文件', description: '在当前项目 Skill 面板创建和编辑的本地文件。',
+        id: PROJECT_SKILL_CATALOG, name: '本项目 Skill 文件', description: '项目文件可在 Skill 面板编辑，扩展附带的 Skill 随扩展信任状态生效。',
         version: '1.0.0', author: '本项目', source: 'local', projectSkillCatalog: true,
         installed: true, enabled: projectSkills.some((skill) => skill.enabled), installedVersion: '1.0.0',
         updateAvailable: false, rollbackVersion: null, origin: null,

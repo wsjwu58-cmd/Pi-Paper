@@ -67,6 +67,7 @@ const { registerMarketplaceIpc } = require('./marketplace-ipc.cjs')
 const { createExtensionRpc, registerExtensionIpc, extensionList } = require('./extension-ipc.cjs')
 const { createExtensionHostManager } = require('./extension-host-manager.cjs')
 const { executeCreatorExtensions } = require('./creator-extensions.cjs')
+const { executeAgentExtension } = require('./agent-extension-runtime.cjs')
 const { executeCreatorMarketplace } = require('./creator-marketplace.cjs')
 const { executeCreatorCommand } = require('./creator-command.cjs')
 const { executeCreatorPreset } = require('./creator-preset.cjs')
@@ -114,6 +115,7 @@ let providerSettings = null
 let mcpMainService = null
 let marketplaceService = null
 let extensionHostManager = null
+let extensionRpc = null
 
 function notifyProviderConfigurationChanged(snapshot, providerId) {
   const provider = snapshot?.providers?.find((entry) => entry?.id === providerId)
@@ -542,25 +544,27 @@ async function createAgentWorker() {
   const started = new Promise((resolve) => { markStarted = resolve })
   const exited = new Promise((resolve) => { markExited = resolve })
   let workerReference = null
-  const executeAgentCoreRequest = async (method, input) => {
+  const coreRequests = new Map()
+  const executeAgentCoreRequest = async (method, input, signal) => {
     if (!ALLOWED_AGENT_CORE_METHODS.has(method)) throw new Error('AGENT_LOCAL_CORE_METHOD_UNSUPPORTED')
-    const extensionRpc = method === 'agent:core:extensions'
-    if (extensionRpc || method === 'agent:core:marketplace') {
-      const actions = extensionRpc ? ['get_snapshot', 'invoke_tool', 'invoke_hook']
+    const isExtensionRpc = method === 'agent:core:extensions'
+    if (isExtensionRpc || method === 'agent:core:marketplace') {
+      const actions = isExtensionRpc ? ['get_snapshot', 'invoke_tool', 'invoke_hook']
         : ['inspect', 'result', 'validate', 'save', 'install', 'enable', 'apply', 'command_inspect', 'command_preview',
-          'command_apply', 'command_undo', 'preset_preview', 'preset_undo', 'model_inspect', 'ext_list', 'ext_sdk', 'ext_read', 'ext_write', 'ext_reload']
+          'command_apply', 'command_undo', 'preset_preview', 'preset_undo', 'model_inspect', 'ext_list', 'ext_sdk', 'ext_read', 'ext_write', 'ext_delete', 'ext_reload',
+          'ext_place_nodes', 'ext_run_node', 'ext_run_command']
       if (!input || typeof input !== 'object' || Array.isArray(input)
         || Object.keys(input).some((key) => !['projectId', 'canvasId', 'sessionId', 'runId', 'modeVersion', 'action', 'input', 'operationKey'].includes(key))
         || typeof input.projectId !== 'string' || typeof input.canvasId !== 'string'
         || typeof input.sessionId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/u.test(input.sessionId)
         || typeof input.runId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/u.test(input.runId)
         || !Number.isSafeInteger(input.modeVersion) || input.modeVersion < 0
-        || (!extensionRpc && (typeof input.operationKey !== 'string' || !/^[a-f0-9]{64}$/u.test(input.operationKey)))
+        || (!isExtensionRpc && (typeof input.operationKey !== 'string' || !/^[a-f0-9]{64}$/u.test(input.operationKey)))
         || !actions.includes(input.action)) throw new Error('INVALID_INPUT')
       const epoch = workerReference.marketplaceEpochs.get(input.sessionId) ?? 0
       const directory = activeProjectDirectory
       const authorize = () => {
-        if (stopping || projectTransitionCount > 0 || agentWorker !== workerReference || agentProjectId !== input.projectId
+        if (signal?.aborted || stopping || projectTransitionCount > 0 || agentWorker !== workerReference || agentProjectId !== input.projectId
           || !directory || directory !== activeProjectDirectory || workerReference.cancelledRunIds.has(input.runId)
           || (workerReference.marketplaceEpochs.get(input.sessionId) ?? 0) !== epoch) throw new Error('RUN_ABORTED')
       }
@@ -584,6 +588,13 @@ async function createAgentWorker() {
       if (input.action.startsWith('ext_')) {
         beginTaskCreation()
         try {
+          if (['ext_place_nodes', 'ext_run_node', 'ext_run_command'].includes(input.action)) {
+            const receipt = await executeAgentExtension({ ...input, directory, extensionHostManager, core: localCore,
+              check: reauthorize, signal, send: sendExtensionEvent, trackApply,
+              barrier: (scope, operation) => mcpMainService.runHostCanvasMutation(scope, operation) })
+            authorize()
+            return receipt
+          }
           const result = await executeCreatorExtensions({ ...input, directory, extensionHostManager, authorize, reauthorize,
             place: (definition, placement, snapshot, check) => {
               const { projectId, canvasId, operationKey } = input
@@ -608,14 +619,14 @@ async function createAgentWorker() {
               })
             },
             assertCreatorMode() { if (mode !== 'creator') throw new Error('PERMISSION_DENIED') } })
-          if (['ext_write', 'ext_reload'].includes(input.action) && mainWindow && !mainWindow.isDestroyed()) {
+          if (['ext_write', 'ext_delete', 'ext_reload'].includes(input.action) && mainWindow && !mainWindow.isDestroyed()) {
             try { mainWindow.webContents.send('desktop:extensions:changed', { projectId: input.projectId }) } catch { /* already applied */ }
           }
           return result
         } finally { finishTaskCreation() }
       }
       await reauthorize()
-      if (extensionRpc) {
+      if (isExtensionRpc) {
         if (input.action === 'get_snapshot') {
           const { tools, hooks, diagnostics } = await extensionHostManager.getSnapshot(directory)
           authorize()
@@ -631,8 +642,8 @@ async function createAgentWorker() {
           : snapshot?.hooks.some(item => item.extensionId === extensionId && item.id === id && item.event === params.type)
         if (!registered) throw new Error('EXTENSION_NOT_TRUSTED')
         try {
-          const result = tool ? await extensionHostManager.invokeTool({ extensionId, name, params }, { directory, snapshot })
-            : await extensionHostManager.invokeHook({ extensionId, id, params }, { directory, snapshot, timeoutMs: 5000 })
+          const result = tool ? await extensionHostManager.invokeTool({ extensionId, name, params }, { directory, snapshot, signal, timeoutMs: 300_000 })
+            : await extensionHostManager.invokeHook({ extensionId, id, params }, { directory, snapshot, signal, timeoutMs: 5000 })
           authorize()
           return result
         } catch (error) {
@@ -884,6 +895,7 @@ async function createAgentWorker() {
 
   const failWorker = (error) => {
     exitError = error
+    for (const request of coreRequests.values()) request.abort()
     markStarted()
     for (const request of pending.values()) {
       clearTimeout(request.timer)
@@ -902,9 +914,15 @@ async function createAgentWorker() {
 
   child.once('spawn', markStarted)
   child.on('message', (message) => {
+    if (message?.kind === 'agent-local-core-cancel') {
+      coreRequests.get(message.requestId)?.abort()
+      return
+    }
     if (message?.kind === 'agent-local-core-request') {
       if (typeof message.requestId !== 'string' || !/^agent-core-\d{1,12}$/u.test(message.requestId)) return
-      void executeAgentCoreRequest(message.method, message.payload).then((result) => {
+      const controller = new AbortController()
+      coreRequests.set(message.requestId, controller)
+      void executeAgentCoreRequest(message.method, message.payload, controller.signal).then((result) => {
         child.postMessage({ kind: 'agent-local-core-response', requestId: message.requestId, ok: true, result })
       }).catch((error) => {
         const errorCode = safeAgentCoreErrorCode(error)
@@ -913,7 +931,7 @@ async function createAgentWorker() {
         } catch {
           // The Worker may exit while its read-only Local Core request is settling.
         }
-      })
+      }).finally(() => coreRequests.delete(message.requestId))
       return
     }
     if (!message || !Number.isSafeInteger(message.id)) return
@@ -2038,17 +2056,44 @@ async function approveExtensionGeneration(extensionId, input, signal) {
   const service = input.providerId.startsWith('plugin-') ? await activeCloudService(projectId, input.providerId) : null
   const digest = createHash('sha256').update(JSON.stringify(input)).digest('hex')
   const plan = await worker.request('extension:plan-generation', { projectId, extensionId, canvasId, canvasVersion, digest })
-  const { response } = await dialog.showMessageBox(mainWindow, {
-    type: 'warning', message: '允许扩展使用宿主模型生成内容？',
-    detail: [extensionId, service ? service.title + ' · ' + service.origin : input.providerId + ' / ' + input.modelId,
-      input.providerType === 'cloud' ? '提示词和参考素材将发送至云端，可能产生费用。' : '使用本地模型。',
-      JSON.stringify(input, null, 2)].join('\n'),
-    buttons: ['取消', '确认生成'], defaultId: 0, cancelId: 0,
-  })
+  const title = uiText('允许扩展使用宿主模型生成内容？')
+  const provider = service ? service.title + ' · ' + service.origin : input.providerId
+  const disclosure = uiText(input.providerType === 'cloud'
+    ? '提示词和参考素材将发送至云端，可能产生费用。' : '使用本地模型。')
+  const prompt = typeof input.prompt === 'string' ? input.prompt.trim() : ''
+  const preview = prompt.length > 480 ? prompt.slice(0, 480) + '…' : prompt
+  const fields = [
+    [uiText('目标节点'), input.nodeId + ' · ' + input.modality],
+    [uiText('提供方'), provider], [uiText('模型'), input.modelId],
+    ...(preview ? [[uiText('提示词预览'), preview]] : []),
+  ]
+  const detail = [extensionId, ...fields.map(([label, value]) => label + '  ' + value), disclosure].join('\n')
+  const ready = mcpMainService?.getCanvasReady?.()
+  const canPrompt = extensionRpc?.onUiRpc && mainWindow && !mainWindow.isDestroyed()
+    && !mainWindow.webContents.isDestroyed?.() && !mainWindow.isMinimized?.() && mainWindow.isVisible?.() !== false
+    && ready?.ready && ready.projectId === projectId && ready.canvasId === canvasId
+  let accepted
+  if (canPrompt && !signal.aborted) {
+    try {
+      accepted = await extensionRpc.onUiRpc({
+        extensionId, projectDir: activeProjectDirectory, signal, method: 'confirm',
+        args: [{ title, message: detail }], generation: { fields, disclosure, confirmLabel: uiText('确认生成') },
+      }) === true
+    } catch (error) {
+      if (error.message === 'PROJECT_CHANGED' || signal.aborted) accepted = false
+    }
+  }
+  if (accepted === undefined && !signal.aborted && worker === agentWorker && !stopping && !projectTransitionCount) {
+    const options = { type: 'warning', message: title, detail,
+      buttons: [uiText('取消'), uiText('确认生成')], defaultId: 0, cancelId: 0 }
+    const result = mainWindow && !mainWindow.isDestroyed()
+      ? await dialog.showMessageBox(mainWindow, options) : await dialog.showMessageBox(options)
+    accepted = result.response === 1
+  }
   if (worker !== agentWorker) return null
   const canvas = await localCore.request('canvas:load', { projectId, canvasId })
   const ok = await worker.request('extension:resolve-generation', { ...plan, projectId, digest,
-    canvasVersion: canvas.version, accepted: response === 1 && !signal.aborted && canvas.version === canvasVersion })
+    canvasVersion: canvas.version, accepted: accepted === true && !signal.aborted && canvas.version === canvasVersion })
   return ok ? { ...input, idempotencyKey: 'extension:' + plan.actionId } : null
 }
 
@@ -2087,7 +2132,7 @@ function registerProjectIpc() {
       const active = await localCore.request('project:get-active')
       if (!active || directory !== activeProjectDirectory) throw codedError('AGENT_PROJECT_CHANGED')
       if (!agentWorker || agentProjectId !== active.projectId) throw codedError('AGENT_PROJECT_CHANGED')
-      await assertMarketplaceSkillCollisions(directory, state)
+      await assertMarketplaceSkillCollisions(directory, state, userDataDirectory)
       if (directory !== activeProjectDirectory || agentProjectId !== active.projectId) throw codedError('AGENT_PROJECT_CHANGED')
     },
   })
@@ -3705,7 +3750,7 @@ function registerAgentIpc() {
       apiKey: agentConnection.apiKey,
       ...(agentConnection.modelDefinition ? { modelDefinition: agentConnection.modelDefinition } : {}),
       idempotencyKey: randomUUID(),
-    }, 270_000)
+    }, 900_000)
   })
 }
 
@@ -3789,7 +3834,7 @@ if (hasSingleInstanceLock) {
       },
     })
     localCore = startLocalCore()
-    const extensionRpc = createExtensionRpc({ core: localCore, activeDirectory: () => activeProjectDirectory,
+    extensionRpc = createExtensionRpc({ core: localCore, activeDirectory: () => activeProjectDirectory,
       send: sendExtensionEvent, approve: approveExtensionGeneration, submit: submitExtensionGeneration,
       listModels: query => discoverDesktopModelBindings(query, true) })
     extensionHostManager = createExtensionHostManager({ userDataDirectory, ...extensionRpc })
