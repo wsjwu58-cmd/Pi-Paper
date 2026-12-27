@@ -1,9 +1,10 @@
 # Bundled provider icon provenance
 
-Desktop provider and model pickers use these vendor-hosted assets from local files. The desktop component does not fetch brand assets at runtime. Assets were collected on 2026-10-03 and are kept as supplied, except ByteDance's embedded site icon, which was extracted byte-for-byte from the official homepage's `data:image/vnd.microsoft.icon` favicon URI.
+Desktop provider and model pickers use local copies of vendor assets. The desktop component does not fetch brand assets at runtime. The initial assets were collected on 2026-10-03. ByteDance's embedded site icon was extracted byte-for-byte from the official homepage's `data:image/vnd.microsoft.icon` favicon URI.
 
 | Local asset | Displayed for | Official source |
 | --- | --- | --- |
+| `comfyui.svg` | ComfyUI | [Comfy Brand Portal](https://comfy.org/brand) · [Icon SVG](https://comfy.org/icons/comfyicon.svg), bundled unchanged on 2026-12-27 |
 | `anthropic.ico` | Anthropic | [Anthropic favicon](https://www.anthropic.com/favicon.ico) |
 | `openai.svg` | OpenAI | [OpenAI design guidelines](https://openai.com/brand/) → official [2025 logo bundle](https://cdn.openai.com/brand/OpenAI-Logos-2025.zip); black monoblossom SVG |
 | `google.ico` | Google / Google AI Studio | [Google favicon](https://www.google.com/favicon.ico) |
@@ -31,6 +32,7 @@ These marks identify the configured provider in a compact settings/picker UI. Th
 SHA-256 checksums for the bundled files:
 
 ```text
+comfyui.svg       A9D97A5EB8384B3D564F3BE4F2D103C65B65533665A736D1387E960BC8D44731
 byteplus.png       64FC512A00A7E955B1FC678CC72485AABA3AF7A7FA5D915AACCD79DAA8474B76
 moonshot.ico       B963E8D74A9A4F6986FEE2662E333AE4B4379F0553C8BF9EEE50D40A3077014F
 kimi.ico           DF91C1ECF1D4894CF05845CDCE44549ED3CCCA3478B97A70972D1BC82AC4F2D1

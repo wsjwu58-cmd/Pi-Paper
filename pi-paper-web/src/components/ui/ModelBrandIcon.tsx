@@ -1,9 +1,10 @@
 import { t as uiText, useUiLanguage } from '@/lib/i18n'
 import { useState } from 'react'
-import { Image as ImageIcon, Settings2, Workflow } from 'lucide-react'
+import { Image as ImageIcon, Settings2 } from 'lucide-react'
 import type { ModelInfo } from '@/lib/types'
 
 export type ModelBrand =
+  | 'comfyui'
   | 'zhipu'
   | 'agnes'
   | 'anthropic'
@@ -34,8 +35,10 @@ export type ModelBrand =
   | 'generic'
 
 const ENGINE_LLM_BASE = 'https://tos.nexra-ai.com/engine-llm'
+const COMFYUI_ICON = '/provider-icons/comfyui.svg'
 
 const BRAND_ICON_URL: Partial<Record<ModelBrand, string>> = {
+  comfyui: COMFYUI_ICON,
   deepseek: `${ENGINE_LLM_BASE}/deepseek.png`,
   qwen: `${ENGINE_LLM_BASE}/qwen.png`,
   openai: `${ENGINE_LLM_BASE}/openai.png`,
@@ -49,6 +52,7 @@ const BRAND_ICON_URL: Partial<Record<ModelBrand, string>> = {
 
 /** Locally bundled vendor marks used only by the desktop UI. */
 const DESKTOP_BRAND_ICON_URL: Partial<Record<ModelBrand, string>> = {
+  comfyui: COMFYUI_ICON,
   zhipu: '/provider-icons/zhipu.png',
   agnes: '/provider-icons/agnes.png',
   deepseek: '/provider-icons/deepseek.ico',
@@ -69,6 +73,7 @@ const DESKTOP_BRAND_ICON_URL: Partial<Record<ModelBrand, string>> = {
 }
 
 const DESKTOP_PROVIDER_BRANDS: Record<string, ModelBrand> = {
+  comfyui: 'comfyui',
   zhipu: 'zhipu',
   agnes: 'agnes',
   anthropic: 'anthropic',
@@ -98,6 +103,7 @@ const DESKTOP_PROVIDER_BRANDS: Record<string, ModelBrand> = {
 }
 
 const DESKTOP_PROVIDER_LABEL_BRANDS: Record<string, ModelBrand> = {
+  'local-comfyui-image': 'comfyui',
   'agnes ai': 'agnes',
   'google ai studio': 'google',
   'google ai': 'google',
@@ -109,6 +115,7 @@ const DESKTOP_PROVIDER_LABEL_BRANDS: Record<string, ModelBrand> = {
 }
 
 const BRAND_META: Record<ModelBrand, { label: string; bg: string; fg: string }> = {
+  comfyui: { label: 'C', bg: '#211927', fg: '#f2ff59' },
   zhipu: { label: '智', bg: '#3859ff', fg: '#fff' },
   agnes: { label: 'A', bg: '#111827', fg: '#fff' },
   anthropic: { label: 'A', bg: '#d97757', fg: '#fff' },
@@ -193,6 +200,7 @@ export function resolveModelBrand(model: Pick<ModelInfo, 'name' | 'provider' | '
   const display = (typeof model === 'string' ? '' : model.displayName || '').toLowerCase()
   const hay = `${provider} ${name} ${display}`
 
+  if (provider === 'comfyui' || name === 'comfyui' || name === 'local-comfyui-image') return 'comfyui'
   if (/agnes/.test(hay)) return 'agnes'
   if (/deepseek/.test(hay)) return 'deepseek'
   if (/qwen|tongyi|通义/.test(hay)) return 'qwen'
@@ -286,9 +294,6 @@ export function ModelBrandIcon({
   const title = typeof model === 'string' ? model : model.displayName || model.name
 
   if (desktop) {
-    if ((typeof model === 'string' ? model : model.provider)?.toLowerCase() === 'comfyui') {
-      return <Workflow size={size} strokeWidth={1.8} className={`shrink-0 text-vp-accent ${className}`} aria-hidden />
-    }
     const desktopBrand = resolveDesktopModelBrand(model)
     const desktopIconUrl = preferImage ? DESKTOP_BRAND_ICON_URL[desktopBrand] : null
     const SymbolIcon = symbol === 'settings' ? Settings2 : ImageIcon

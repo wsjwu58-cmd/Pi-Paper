@@ -32,7 +32,7 @@
 | HappyHorse (`alibaba-video`；旧目标仍为 `happyhorse`) | HappyHorse 1.1 `happyhorse-1.1-t2v` 已通过百炼 workspace/region 凭据接入，画布仅开放文本输入；另有 `Happyhorse` 旧目标保留不可用 | Alibaba 官方发布页链接 HappyHorse 官网并说明 Model Studio API 服务；旧展示型号 `Happyhorse` 的精确调用 ID 未核验，catalog 保持不可配置，不能用1.1代替。参见 [HappyHorse 官方发布](https://www.alibabacloud.com/blog/alibaba-rolls-out-happyhorse-1-0-in-limited-beta_603068/) 与 [Model Studio API](https://www.alibabacloud.com/help/en/model-studio/happyhorse-text-to-video-api-reference) |
 | Agnes、Ark 及本机服务 | 原 Agnes、Ark 与 local provider/Agent 路径保留；本机服务仍由 loopback 能力探测 | 本表的新官方云端 catalog 不替代现有 local 路径；其他 OpenAI 兼容服务尚未接入 |
 
-桌面资源包当前有 **19 个官方来源图标文件**，包括 Anthropic、OpenAI、Google、DeepSeek、xAI、MiniMax、ElevenLabs、Fish Audio、ByteDance/Volcano Engine、Alibaba Cloud、Agnes、Kling、Vidu、PixVerse、BytePlus、Moonshot、Kimi、Qwen 和 HappyHorse。文件清单、来源与 SHA-256 见[图标来源记录](../research/2026-10-03-official-provider-icon-provenance.md)。Midjourney 官网与官方文档 favicon 下载均返回 403，因此继续使用通用符号，不以第三方资源替代。
+桌面端在 API 配置页和模型菜单中使用本地打包的品牌图标。ComfyUI 使用 [Comfy 官方品牌页](https://comfy.org/brand)提供的原版 Icon SVG，浅色和暗色模式均保留原色。各厂商图标的来源与 SHA-256 见[图标来源记录](../research/2026-10-03-official-provider-icon-provenance.md)。Midjourney 官网与官方文档 favicon 下载均返回 403，因此继续使用通用符号。
 
 Pi 百炼视频模块还实现了尚未开放给当前 catalog 的 Wan 2.7 `wan2.7-i2v`、`wan2.7-i2v-2026-04-25`、`wan2.7-r2v-2026-06-12`，以及 `wan2.7-t2v-2026-06-12`、`wan2.7-t2v-2026-04-25` 两个版本化 T2V ID；当前仅 `wan2.7-t2v` 文生视频绑定进入可选目录。HappyHorse 1.1 的底层任务路由也实现 `happyhorse-1.1-i2v` 与 `happyhorse-1.1-r2v`，但当前只开放 `happyhorse-1.1-t2v`。未进入 catalog 的协议路由不计为可选择型号，也不能视为已有 UI 能力。
 
@@ -56,7 +56,9 @@ Ark 参考请求选用 `doubao-seedance-2-5-260628`。官方[模型目录](https
 
 连接仅支持本机 HTTP 回环地址。内置工作流使用标准 CheckpointLoaderSimple、CLIPTextEncode、EmptyLatentImage、KSampler、VAEDecode 和 SaveImage 节点，不读取 API Key。暂不支持导入自定义工作流、参考图、视频和数字人口型同步。清除配置会停用入口，保留项目中的图片。
 
-按 [ComfyUI 本机服务接口](https://docs.comfy.org/development/comfyui-server/comms_routes)提交工作流后，记录返回的 `prompt_id`。重启后按原 ID 查历史结果。提交结果未知时需检查 ComfyUI 队列。取消桌面任务会停止本地等待，不会中断 ComfyUI 的共享队列。
+内置工作流将 KSampler 固定为 22 步、CFG 7、`euler` 采样器、`normal` 调度器和去噪强度 1。这些参数没有在配置页开放。模型列表来自本机 checkpoint 目录，列出文件不代表它一定兼容该工作流。
+
+按 [ComfyUI 本机服务接口](https://docs.comfy.org/development/comfyui-server/comms_routes)，通过 `GET /system_stats` 和 `GET /object_info/CheckpointLoaderSimple` 检测连接并列出模型。生成时通过 `POST /prompt` 提交工作流并记录 `prompt_id`，轮询 `GET /history/{prompt_id}`，再通过 `GET /view` 读取 PNG。重启后按原 ID 查历史结果。提交结果未知时需检查 ComfyUI 队列。取消桌面任务会停止本地等待，不会中断 ComfyUI 的共享队列。
 
 ## 2026-12-26 模型目录增量
 

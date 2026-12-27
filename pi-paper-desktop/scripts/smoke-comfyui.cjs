@@ -35,6 +35,14 @@ async function click(selector) {
   await until(`Boolean(${el(selector)}) && !${el(selector)}.disabled && !${el(selector)}.closest('[inert]')`)
   await evaluate(el(selector) + '.click()')
 }
+async function checkComfyIcon(scope, count = 1) {
+  const selector = scope + ' [data-brand="comfyui"] img[src="/provider-icons/comfyui.svg"]'
+  await until(`(() => {
+    const icons = [...document.querySelectorAll(${JSON.stringify(selector)})]
+    return icons.length === ${count} && icons.every(icon => icon.complete && icon.naturalWidth > 0 &&
+      icon.getBoundingClientRect().width > 0 && getComputedStyle(icon).filter === 'none')
+  })()`)
+}
 async function checkProgress() {
   const progress = el('.react-flow__node[data-id="first"] .vp-generation-progress--visible')
   const driver = window.webContents.debugger
@@ -94,7 +102,11 @@ async function main() {
   await evaluate(choose + '.scrollIntoView({block:"center"})')
   await evaluate(choose + '.click()')
   await until("document.querySelector('#comfyui-endpoint')?.value === 'http://127.0.0.1:8188'")
+  await checkComfyIcon('.provider-config-provider-button')
+  await checkComfyIcon('[data-testid="comfyui-editor"]')
   await click('.vp-theme-toggle')
+  await until("document.documentElement.dataset.theme === 'dark'")
+  await checkComfyIcon('[data-testid="comfyui-editor"]')
   await evaluate(`(() => { const t = document.querySelector('#comfyui-endpoint')
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(t, ${JSON.stringify(fixture.endpoint)})
     t.dispatchEvent(new Event('input', { bubbles: true })) })()`)
@@ -122,6 +134,11 @@ async function main() {
   if (output && await evaluate("Boolean(document.querySelector('.vp-agent-motion [aria-label=关闭对话]'))")) {
     await click('.vp-agent-motion [aria-label=关闭对话]')
   }
+  const picker = '.react-flow__node[data-id="first"] button[aria-expanded]:has([data-brand="comfyui"])'
+  await checkComfyIcon(picker)
+  await click(picker)
+  await checkComfyIcon('.vp-soft-popover[data-open="true"]', 2)
+  await click('.vp-soft-popover[data-open="true"] button[title="ComfyUI"]')
   fixture.waiting = true
   await click('button[title="生成"]')
   await checkProgress()
@@ -140,7 +157,7 @@ async function main() {
     .then(c => JSON.stringify(c.nodes).includes(${JSON.stringify(task.taskId)}) && JSON.stringify(c.nodes).includes('succeeded'))`)
   await until("!document.querySelector('.vp-generation-progress')")
   fixture.close()
-  console.log('PASS: local ComfyUI detection, catalog, image node, isolated worker and project PNG')
+  console.log('PASS: bundled ComfyUI icon in settings and model picker, local detection, image node, isolated worker and project PNG')
   app.quit()
 }
 main().catch(error => { console.error(error); app.exit(1) })
