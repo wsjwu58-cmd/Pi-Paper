@@ -112,6 +112,7 @@ async function createMainIpcHarness({ devServerUrl } = {}) {
   const protocolHandlers = new Map()
   const registeredSchemes = []
   const headerHandlers = []
+  const permissions = {}
   const electron = {
     app: { commandLine: { getSwitchValue: () => '' }, setName() {}, setPath() {}, requestSingleInstanceLock: () => false, quit() {}, getPath: (name) => name === 'temp' ? os.tmpdir() : os.tmpdir() },
     BrowserWindow: class {},
@@ -123,7 +124,11 @@ async function createMainIpcHarness({ devServerUrl } = {}) {
       handle: (scheme, handler) => protocolHandlers.set(scheme, handler),
     },
     safeStorage: {},
-    session: { defaultSession: { webRequest: { onHeadersReceived: (handler) => headerHandlers.push(handler) } } },
+    session: { defaultSession: {
+      webRequest: { onHeadersReceived: (handler) => headerHandlers.push(handler) },
+      setPermissionCheckHandler: handler => { permissions.check = handler },
+      setPermissionRequestHandler: handler => { permissions.request = handler },
+    } },
     utilityProcess: {},
   }
   const mainRequire = createRequire(path.join(root, 'pi-paper-desktop/src/main.cjs'))
@@ -146,7 +151,7 @@ async function createMainIpcHarness({ devServerUrl } = {}) {
   run('registerProjectIpc(); registerContentSecurityPolicy(); registerRendererProtocol()')
 
   const frame = { url: devServerUrl || 'vibe://app/' }
-  const sender = { mainFrame: frame }
+  const sender = { mainFrame: frame, getURL: () => frame.url }
   context.__testSender = sender
   run('mainWindow = { webContents: __testSender }')
 
@@ -155,6 +160,7 @@ async function createMainIpcHarness({ devServerUrl } = {}) {
     protocolHandlers,
     registeredSchemes,
     headerHandlers,
+    permissions,
     electron,
     event: { sender, senderFrame: frame },
     setLocalCore(localCore) {
@@ -163,6 +169,19 @@ async function createMainIpcHarness({ devServerUrl } = {}) {
     },
   }
 }
+
+test('microphone permission is restricted to the active canvas window, even with matching URLs', async () => {
+  const { permissions, event } = await createMainIpcHarness()
+  event.senderFrame.url = 'vibe://app/canvas/test'
+  const details = { isMainFrame: true, requestingUrl: event.senderFrame.url }
+  for (const sender of [event.sender, { ...event.sender }, null]) {
+    const allowed = sender === event.sender
+    assert.equal(permissions.check(sender, 'media', 'vibe://app', { ...details, mediaType: 'audio' }), allowed)
+    const request = mediaTypes => new Promise(resolve => permissions.request(sender, 'media', resolve, { ...details, mediaTypes }))
+    assert.equal(await request(['audio']), allowed)
+    assert.equal(await request(['audio', 'video']), false)
+  }
+})
 
 async function createLegacyParamsReferenceFixture(t) {
   const context = await openTestProject(t)

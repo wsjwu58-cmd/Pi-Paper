@@ -1,3 +1,39 @@
+.vp-agent-wait {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 40px;
+  padding-left: 4px;
+  color: var(--canvas-muted);
+}
+.vp-agent-wait img { margin-right: 4px; }
+.vp-agent-wait i, .vp-dictation-dot {
+  flex: none;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.vp-dictation-dot { width: 7px; height: 7px; color: var(--composer-accent); }
+.vp-agent-scope[data-voice='recording'] .vp-dictation-dot { color: #ef465c; }
+.vp-agent-scope button { color: var(--composer-text); padding: 4px; }
+.vp-agent-scope [role='alert'] { color: var(--composer-text); }
+.vp-agent-tools > button[data-agent-composer-control='dictation'][aria-pressed='true'] {
+  color: #ef465c;
+  background: #ef465c1a;
+  border-radius: 50%;
+}
+@keyframes vp-agent-breathe {
+  0%, 100% { opacity: .95; transform: translateY(0); }
+  50% { opacity: .48; transform: translateY(-2px); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .vp-agent-wait img, .vp-dictation-dot { animation: vp-agent-breathe 1.6s ease-in-out infinite; }
+  .vp-agent-wait i { animation: vp-agent-breathe 1.2s ease-in-out infinite; }
+  .vp-agent-wait i:nth-of-type(2) { animation-delay: .16s; }
+  .vp-agent-wait i:nth-of-type(3) { animation-delay: .32s; }
+}
+
 .vp-agent-composer {
   --composer-frame: #f5f6f7;
   --composer-surface: #fff;
@@ -177,10 +213,8 @@ html[data-theme='dark'] .vp-agent-composer {
   overscroll-behavior: contain;
 }
 .vp-composer-menu[data-menu='mode'] { width: 191px; }
-.vp-agent-tools:has(.vp-composer-menu:is([data-menu='mention'], [data-menu='dictation'])) { position: static; }
-.vp-composer-menu:is([data-menu='mention'], [data-menu='dictation']) { bottom: calc(100% + 6px); }
-.vp-composer-menu[data-menu='dictation'] { pointer-events: none; }
-.vp-composer-menu[data-menu='dictation'],
+.vp-agent-tools:has(.vp-composer-menu[data-menu='mention']) { position: static; }
+.vp-composer-menu[data-menu='mention'] { bottom: calc(100% + 6px); }
 .vp-composer-menu[data-menu='model'],
 .vp-composer-menu[data-menu='models'] {
   left: auto;

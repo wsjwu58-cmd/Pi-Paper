@@ -97,6 +97,7 @@ export function useDesktopAgentController({
   const [sessions, setSessions] = useState<DesktopAgentSession[]>([])
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
   const [messages, setMessages] = useState<AgentChatMsg[]>([])
+  const [pendingUser, setPendingUser] = useState<AgentChatMsg | null>(null)
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
   const [creating, setCreating] = useState(false)
@@ -192,9 +193,11 @@ export function useDesktopAgentController({
       eventStatesRef.current.set(sessionId, state)
       eventSequencesRef.current.set(sessionId, snapshot.lastEventSeq)
       setMessages(state.messages)
-      sendingRef.current = isAgentRunActive(state)
+      // A snapshot may still end with the previous run before the first event arrives.
+      const startedId = activeRunSessionIdRef.current === sessionId ? activeRunIdRef.current ?? undefined : undefined
+      sendingRef.current = isAgentRunActive(state, startedId)
       if (sendingRef.current) {
-        activeRunIdRef.current = state.lastEventRunId ?? null
+        activeRunIdRef.current = startedId ?? state.lastEventRunId ?? null
         activeRunSessionIdRef.current = sessionId
       } else if (activeRunSessionIdRef.current === sessionId) {
         activeRunIdRef.current = null
@@ -216,6 +219,7 @@ export function useDesktopAgentController({
   const refreshSessions = useCallback(async (preferredSessionId?: string) => {
     if (!bridge || !projectId) return
     const epoch = ++requestEpochRef.current
+    setPendingUser(null)
     setError('')
     try {
       const listed = await bridge.listAgentSessions(projectId)
@@ -255,6 +259,7 @@ export function useDesktopAgentController({
     setActiveSessionId(null)
     setEffortByModel({})
     setMessages([])
+    setPendingUser(null)
     setError('')
     sendingRef.current = false
     setSending(false)
@@ -315,6 +320,7 @@ export function useDesktopAgentController({
       if (!active || event.sessionId !== activeSessionId) return
       const previous = eventStatesRef.current.get(activeSessionId) ?? createEventState([])
       const next = reduceAgentEvent(previous, event, { recordAssistantSpeech: true })
+      if (next === previous) return
       eventStatesRef.current.set(activeSessionId, next)
       eventSequencesRef.current.set(activeSessionId, Math.max(eventSequencesRef.current.get(activeSessionId) ?? afterSeq, event.eventSeq))
       setMessages(next.messages)
@@ -388,6 +394,7 @@ export function useDesktopAgentController({
     activeSessionRef.current = sessionId
     activeRunIdRef.current = null
     activeRunSessionIdRef.current = null
+    setPendingUser(null)
     setActiveSessionId(sessionId)
     setError('')
     try {
@@ -545,16 +552,33 @@ export function useDesktopAgentController({
     setError('')
     sendingRef.current = true
     setSending(true)
+    const epoch = ++requestEpochRef.current
+    const idempotencyKey = crypto.randomUUID()
+    const clientId = `local-user-${idempotencyKey}`
+    const selectedNodeIds = [...new Set(input.selectedNodeIds.slice(0, 20))]
+    const nodes = useCanvasStore.getState().nodes
+    const selectedRefs: ComposerRef[] = selectedNodeIds.map(nodeId => {
+      const node = nodes.find(candidate => String(candidate.id) === nodeId || String(candidate.data.node.id) === nodeId)
+      return node ? refFromNode(node.data.node) : { id: nodeId, kind: 'node', title: uiText("节点") }
+    })
+    // Keep the original draft intact until the host accepts the request.
+    const preview: AgentChatMsg = {
+      id: clientId, role: 'user', type: 'text', content,
+      meta: { clientId, selectedNodeIds, nodeReferences: nodeReferencesForComposer(selectedRefs, nodes), selectedSkillId: input.selectedSkillId },
+    }
+    setPendingUser(preview)
     let sessionId = activeSessionRef.current
     let eventDrivenRun = false
     try {
       await flushCanvas()
+      if (epoch !== requestEpochRef.current) return false
       const snapshot = useCanvasStore.getState()
       const currentCanvas = snapshot.canvas
       if (!currentCanvas || String(currentCanvas.canvas.id) !== canvasId) throw new Error('AGENT_PROJECT_CHANGED')
       if (!sessionId) {
         const created = await bridge.createAgentSession(projectId, uiText("新对话"))
         const binding = await bridge.setAgentSessionModel(projectId, created.sessionId, selectedModelId)
+        if (epoch !== requestEpochRef.current) return false
         if (binding.bindingId !== selectedModelId) throw new Error('AGENT_SESSION_MODEL_MISMATCH')
         sessionId = created.sessionId
         activeSessionRef.current = sessionId
@@ -570,12 +594,6 @@ export function useDesktopAgentController({
         }, ...current])
       }
       if (bridge.startAgentRun) {
-        const selectedNodeIds = [...new Set((input?.selectedNodeIds ?? []).slice(0, 20))]
-        const selectedRefs: ComposerRef[] = selectedNodeIds.map((nodeId) => {
-          const node = snapshot.nodes.find((candidate) => String(candidate.id) === nodeId || String(candidate.data.node.id) === nodeId)
-          return node ? refFromNode(node.data.node) : { id: nodeId, kind: 'node', title: uiText("节点") }
-        })
-        const nodeReferences = nodeReferencesForComposer(selectedRefs, snapshot.nodes)
         const started = await bridge.startAgentRun({
           projectId,
           canvasId,
@@ -585,45 +603,39 @@ export function useDesktopAgentController({
           ...(thinkingLevel && { thinkingLevel }),
           content,
           selectedNodeIds,
-          selectedSkillId: input?.selectedSkillId,
-          idempotencyKey: crypto.randomUUID(),
+          selectedSkillId: input.selectedSkillId,
+          idempotencyKey,
         })
+        if (epoch !== requestEpochRef.current) return false
         activeRunIdRef.current = started.runId
         activeRunSessionIdRef.current = sessionId
-        await loadSkills(sessionId)
         eventDrivenRun = true
+        setPendingUser(null)
         setDraft('')
         const previous = eventStatesRef.current.get(sessionId) ?? createEventState([])
-        const optimisticMessage: AgentChatMsg = {
-          id: `local-user-${crypto.randomUUID()}`,
-          role: 'user',
-          type: 'text',
-          content,
-          meta: {
-            runId: started.runId,
-            selectedNodeIds,
-            nodeReferences,
-            ...(input?.selectedSkillId ? { selectedSkillId: input.selectedSkillId } : {}),
-          },
-        }
+        const optimisticMessage = { ...preview, meta: { ...preview.meta, runId: started.runId } }
         const optimisticState = { ...previous, messages: upsertDesktopUserMessage(previous.messages, optimisticMessage) }
         eventStatesRef.current.set(sessionId, optimisticState)
         setMessages(optimisticState.messages)
-        await loadSession(sessionId, requestEpochRef.current)
+        await Promise.all([loadSession(sessionId, epoch), loadSkills(sessionId)])
       } else {
-        await bridge.sendAgentMessage(projectId, sessionId, content, input?.selectedSkillId, selectedModelId)
+        await bridge.sendAgentMessage(projectId, sessionId, content, input.selectedSkillId, selectedModelId)
+        if (epoch !== requestEpochRef.current) return false
+        setPendingUser(null)
         setDraft('')
         await loadSkills(sessionId)
         await refreshSessions(sessionId)
       }
       return true
     } catch (cause) {
+      if (epoch !== requestEpochRef.current) return false
       setError(normalizeError(cause))
       if (!eventDrivenRun) {
+        setPendingUser(null)
         sendingRef.current = false
         setSending(false)
       }
-      return false
+      return eventDrivenRun
     }
   }, [canvasId, draft, flushCanvas, loadSession, loadSkills, messages, projectId, refreshSessions,
     selectedModelAvailable, selectedModelId, sessions, thinkingLevel])
@@ -732,9 +744,9 @@ export function useDesktopAgentController({
     projectId,
     sessions,
     activeSessionId,
-    messages,
-    draft,
-    sending,
+    messages: pendingUser ? [...messages, pendingUser] : messages,
+    draft: pendingUser ? '' : draft,
+    sending: sending || Boolean(pendingUser),
     activeRunId: activeRunSessionIdRef.current === activeSessionId ? activeRunIdRef.current : null,
     creating,
     configured: selectedModelAvailable,

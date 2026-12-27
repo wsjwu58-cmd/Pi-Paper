@@ -63,6 +63,17 @@ describe('agent event envelope reducer', () => {
     expect(isAgentRunActive(state, 'run-2')).toBe(true)
   })
 
+  it('keeps a newly submitted run busy through a snapshot ending with the previous reply', () => {
+    const previous = eventForRun('run-1', 'run_completed', {}, 'first-done')
+    const fresh = restoreDesktopAgentEventState([], [previous])
+    expect(isAgentRunActive(fresh)).toBe(false)
+    expect(isAgentRunActive(fresh, 'run-2')).toBe(true)
+    for (const type of ['run_completed', 'run_failed', 'run_aborted', 'confirmation_required'] as const) {
+      const state = reduceAgentEvent(fresh, eventAtRunSeq('run-2', type, {}, 2, type))
+      expect(isAgentRunActive(state, 'run-2')).toBe(false)
+    }
+  })
+
   it('keeps the Agent active after a task finishes until the run itself is terminal', () => {
     let state = reduceAgentEvent(base, event('task_status', { status: 'succeeded' }, 'task-finished'))
     expect(isAgentRunActive(state)).toBe(true)
@@ -433,6 +444,16 @@ describe('agent event envelope reducer', () => {
     const nextTurn: AgentChatMsg = { ...durable, id: 'next', meta: { runId: 'run-2' } }
     expect(restoreDesktopAgentEventState([durable, optimistic, nextTurn], []).messages).toEqual([durable, nextTurn])
     expect(upsertDesktopUserMessage([durable], nextTurn)).toEqual([durable, nextTurn])
+  })
+
+  it('places a new bubble before an early reply and preserves its render key across persistence', () => {
+    const early = reduceAgentEvent(base, event('assistant_delta', { text: '收到' }))
+    const user = { id: 'pending', role: 'user', type: 'text', content: '你好', meta: { runId: 'run-1', clientId: 'pending' } }
+    const messages = upsertDesktopUserMessage(early.messages, user)
+    expect(messages.map(m => m.role)).toEqual(['user', 'assistant'])
+    const restored = restoreDesktopAgentEventState([{ ...user, id: 'stored', meta: { runId: 'run-1' } }], [], { ...early, messages })
+    expect(restored.messages.map(m => m.role)).toEqual(['user', 'assistant'])
+    expect(restored.messages[0]).toMatchObject({ id: 'stored', meta: { clientId: 'pending' } })
   })
 
   it('keeps the same user text as separate turns when Run IDs differ', () => {

@@ -8,6 +8,9 @@ const path = require('node:path')
 const { app, BrowserWindow, dialog, protocol } = require('electron')
 const staged = path.resolve(__dirname, '../dist/app')
 const output = process.argv.find(arg => arg.startsWith('--evidence='))?.slice('--evidence='.length)
+const speech = process.argv.find(arg => arg.startsWith('--speech='))?.slice('--speech='.length)
+// Never use a physical microphone, even when optional test audio is omitted.
+app.commandLine.appendSwitch('use-fake-device-for-media-stream')
 const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'vp-composer-')))
 const profile = path.join(root, 'profile')
 mkdirSync(profile)
@@ -23,8 +26,8 @@ app.on('browser-window-created', (_event, host) => { window = host; host.webCont
 const evaluate = code => window.webContents.executeJavaScript(code)
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const el = selector => `document.querySelector(${JSON.stringify(selector)})`
-async function until(expression) {
-  const deadline = Date.now() + 15000
+async function until(expression, timeout = 15000) {
+  const deadline = Date.now() + timeout
   while (Date.now() < deadline) {
     if (window && !window.webContents.isLoading() && await evaluate(expression).catch(() => false)) return
     await sleep(80)
@@ -74,15 +77,23 @@ async function checkPanel(width) {
     })
   })()`), true, 'toolbar hit targets at ' + width)
 }
-async function capture(name, height = 240) {
+async function capture(name, height = 240, fromTop = false) {
   if (!output) return
   await sleep(340)
   const rect = await evaluate(`(() => {
     const panel = document.querySelector('.vp-agent-motion').getBoundingClientRect()
-    return {x: Math.round(panel.left), y: innerHeight - ${height}, width: Math.round(panel.width), height: ${height}}
+    return {x: Math.round(panel.left), y: ${fromTop} ? 0 : innerHeight - ${height}, width: Math.round(panel.width), height: ${height}}
   })()`)
   const image = await window.webContents.capturePage(rect, { stayHidden: true, stayAwake: true })
   await fs.writeFile(path.join(output, name + '.png'), image.toPNG())
+}
+async function checkIcons(theme) {
+  await until("Boolean(document.querySelector('button[title=Agent] [data-agent-cat]')) && Boolean(document.querySelector('[data-testid=desktop-agent-header] [data-agent-cat]'))")
+  if (!output) return
+  await sleep(340)
+  const rect = await evaluate('({x: innerWidth - 680, y: 0, width: 680, height: 108})')
+  const image = await window.webContents.capturePage(rect, { stayHidden: true, stayAwake: true })
+  await fs.writeFile(path.join(output, 'cats-' + theme + '.png'), image.toPNG())
 }
 
 async function main() {
@@ -97,11 +108,14 @@ async function main() {
   await fs.writeFile(path.join(profile, 'recent-project.json'), JSON.stringify({ schemaVersion: 1, projectDirectory: directory }))
   await fs.writeFile(path.join(profile, 'ui-settings.json'), JSON.stringify({ schemaVersion: 1, language: 'zh' }))
   const requests = []
+  let reply
+  const readyToReply = new Promise(resolve => { reply = resolve })
   const server = http.createServer(async (req, res) => {
     const chunks = []
     for await (const chunk of req) chunks.push(chunk)
     const request = JSON.parse(Buffer.concat(chunks).toString())
     requests.push({ model: request.model, level: request.reasoning_effort })
+    await readyToReply
     res.writeHead(200, { 'content-type': 'text/event-stream' })
     const send = (delta, finish_reason) => res.write(`data: ${JSON.stringify({ id: 'local-test', object: 'chat.completion.chunk',
       created: 1, model: request.model, choices: [{ index: 0, delta, finish_reason }] })}\n\n`)
@@ -154,6 +168,7 @@ async function main() {
   await until("document.documentElement.dataset.theme === 'dark'")
   await until("document.querySelector('.vp-agent-motion').getBoundingClientRect().width === 380")
   await checkPanel(380)
+  await checkIcons('dark')
   await capture('input')
   await checkPanel(300)
   await pointerClick(model)
@@ -209,19 +224,77 @@ async function main() {
   await click(model)
   await click('.vp-theme-toggle')
   await until("document.documentElement.dataset.theme === 'light'")
+  await checkIcons('light')
   await click(model)
   await click(current)
   await capture('brands-light', 420)
   await click(brand('openai'))
   await until(`Boolean(${el(model + ' [data-brand=openai]')})`)
-  await pointerClick('.vp-agent-tools [aria-label="系统听写"]')
-  await until("document.activeElement.matches('.vp-agent-textarea') && Boolean(document.querySelector('[data-menu=dictation][data-open=true]'))")
+  const mic = '[data-agent-composer-control=dictation]'
+  const field = el('.vp-agent-textarea')
+  const external = []
+  window.webContents.session.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
+    const remote = new URL(details.url).hostname !== '127.0.0.1'
+    if (remote) external.push(details.resourceType)
+    callback({ cancel: remote })
+  })
   await pointerClick('.vp-agent-textarea')
-  await until("!document.querySelector('[data-menu=dictation][data-open=true]')")
+  await window.webContents.debugger.sendCommand('Input.insertText', { text: '原草稿 ' })
+  await pointerClick(mic)
+  await until(`${el(mic)}.getAttribute('aria-pressed') === 'true' && ${field}.readOnly`)
+  await window.webContents.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+  await until(`!${field}.readOnly && ${field}.value === '原草稿 '`)
+  await evaluate(`navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('', 'NotAllowedError') }; true`)
+  await pointerClick(mic)
+  await until(`document.querySelector('.vp-agent-scope [role=alert]')?.innerText.includes('麦克风') && !${field}.readOnly`)
+  assert.equal(await evaluate(field + '.value'), '原草稿 ')
+  await click('.vp-agent-scope button')
+  if (speech) {
+    // Feed a synthesized Chinese phrase into a real MediaRecorder. The sandboxed
+    // audio service cannot directly open arbitrary WAV files on macOS.
+    const wav = (await fs.readFile(speech)).toString('base64')
+    await evaluate(`(async () => {
+      const context = new AudioContext()
+      const source = context.createBufferSource()
+      source.buffer = await context.decodeAudioData(Uint8Array.from(atob('${wav}'), ch => ch.charCodeAt(0)).buffer)
+      const sink = context.createMediaStreamDestination()
+      source.connect(sink)
+      navigator.mediaDevices.getUserMedia = async () => {
+        await context.resume()
+        source.start(context.currentTime + 0.15)
+        return sink.stream
+      }
+      window.testStream = sink.stream
+    })()`)
+    await pointerClick(mic)
+    await until(`${el(mic)}.getAttribute('aria-pressed') === 'true'`)
+    await sleep(3500)
+    await capture('recording')
+    await pointerClick(mic)
+    await until(`!${field}.readOnly`, 95000)
+    const value = await evaluate(field + '.value')
+    assert.equal(await evaluate('window.testStream.getTracks()[0].readyState'), 'ended')
+    assert.match(value, /^原草稿 .+/, await evaluate("document.querySelector('.vp-agent-scope').innerText"))
+    assert.match(value, /小[貓猫]/)
+    await capture('dictated')
+    console.log('Synthetic speech transcript:', value)
+  }
+  assert.deepEqual(external, [], 'dictation must not contact an external server')
+  assert.equal(requests.length, 0)
+  await pointerClick('.vp-agent-textarea')
+  await evaluate(field + '.select()')
   await window.webContents.debugger.sendCommand('Input.insertText', { text: '参考 @' })
   await until("document.querySelector('[data-menu=mention] button')?.innerText.includes('第一镜')")
   await click('[data-menu=mention] button')
   await until("document.activeElement.matches('.vp-agent-textarea') && document.activeElement.value === '参考 ' && Boolean(document.querySelector('button[aria-label=移除参考]'))")
+  await click('[data-agent-header-control=skills]')
+  await click('button[aria-label=返回对话]')
+  await until(`${field}?.value === '参考 ' && Boolean(document.querySelector('button[aria-label=移除参考]'))`)
+  await click('[data-agent-header-control=skills]')
+  await click('button[title="新建 Skill"]')
+  await until("Boolean(document.querySelector('.vp-agent-motion textarea'))")
+  await click('button[aria-label=返回对话]')
+  await until(`${field}?.value === '参考 ' && Boolean(document.querySelector('button[aria-label=移除参考]'))`)
   await click('button[aria-label=移除参考]')
   await until("!document.querySelector('button[aria-label=移除参考]')")
   await click('.vp-agent-tools [data-agent-composer-control=preferences]')
@@ -240,11 +313,26 @@ async function main() {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, '你好')
     t.dispatchEvent(new Event('input', { bubbles: true })) })()`)
   await click(footer + ' button[type=submit]')
+  await until("document.querySelector('[data-agent-message=user]')?.innerText === '你好' && Boolean(document.querySelector('.vp-agent-wait img'))")
+  await until("document.querySelector('[data-agent-message=user] > div').getAnimations().length === 1")
+  await sleep(550)
+  await until("document.querySelector('.vp-agent-wait img')?.getAnimations().length === 1")
+  assert.equal(await evaluate("document.querySelectorAll('[data-agent-message=user]').length"), 1)
+  await capture('waiting', 292, true)
+  await window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+  await until("document.querySelector('.vp-agent-wait').getAnimations({subtree:true}).length === 0")
+  reply()
   await until("document.body.innerText.includes('本地界面验收完成')")
+  await until("!document.querySelector('.vp-agent-wait') && Boolean(document.querySelector('[data-agent-composer-control=send]'))")
+  await window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [] })
+  await click('[data-agent-header-control=skills]')
+  await click('button[aria-label=返回对话]')
+  await until("document.querySelector('[data-agent-message=user]')?.innerText === '你好'")
+  assert.equal(await evaluate("document.querySelector('[data-agent-message=user] > div').getAnimations().length"), 0, 'restored history should not replay')
   assert.deepEqual(requests, [{ model: 'gpt-6-sol', level: 'high' }])
   assert.deepEqual(await evaluate(`window.vibepaperDesktop.listTasks(${JSON.stringify(project.projectId)})`), [])
   server.close()
-  console.log('PASS: 300px/380px hit targets, modes, model navigation, brand icons, dictation hint, role and references. High effort reached loopback, no generation.')
+  console.log('PASS: 300px/380px controls, modes, models, cats, dictation, Skills return, draft, references and reply motion. High effort reached loopback, no generation.')
   app.quit()
 }
 main().catch(error => { console.error(error); app.exit(1) })

@@ -6,9 +6,10 @@ import { useSoftValue } from './canvasMotion'
 import type { FlowNode } from './canvasStore'
 import type { AgentPanelDesktopAdapter, AgentPanelDesktopSession } from './AgentPanel'
 import type { ComposerRef } from './agentNodeReferences'
+import type { useAgentDictation } from './useAgentDictation'
 import './agent-composer.css'
 
-type Menu = 'mode' | 'attachments' | 'mention' | 'settings' | 'roles' | 'model' | 'models' | 'dictation'
+type Menu = 'mode' | 'attachments' | 'mention' | 'settings' | 'roles' | 'model' | 'models'
 type Tab = 'skills' | 'pref' | 'usage'
 type Props = {
   adapter: AgentPanelDesktopAdapter
@@ -19,6 +20,7 @@ type Props = {
   onShow: (tab: Tab) => void
   onConfigure: () => void
   canSend: boolean
+  voice: ReturnType<typeof useAgentDictation>
   open: boolean
 }
 
@@ -28,14 +30,7 @@ function Crane() {
   </svg>
 }
 
-function dictationHint() {
-  const platform = navigator.platform
-  if (/Mac/i.test(platform)) return uiText('输入框已聚焦。按键盘上的听写键，或使用系统设置中的听写快捷键。')
-  if (/Win/i.test(platform)) return uiText('输入框已聚焦。按 Windows + H 开始语音输入。')
-  return uiText('输入框已聚焦。请使用系统输入法的语音输入功能。')
-}
-
-export function AgentComposerToolbar({ adapter, session, nodes, references, onToggleNode, onShow, onConfigure, canSend, open }: Props) {
+export function AgentComposerToolbar({ adapter, session, nodes, references, onToggleNode, onShow, onConfigure, canSend, voice, open }: Props) {
   const [menu, setMenu] = useState<Menu | null>(null)
   const { value: view, visible } = useSoftValue(menu)
   const container = useRef<HTMLDivElement>(null)
@@ -43,7 +38,9 @@ export function AgentComposerToolbar({ adapter, session, nodes, references, onTo
   const trigger = useRef<HTMLButtonElement | HTMLTextAreaElement | null>(null)
   const id = useId()
   const current = adapter.modelOptions?.find(model => model.id === adapter.selectedModelId)
-  const frozen = adapter.creating || adapter.sending || session?.status === 'archived'
+  const frozen = adapter.creating || adapter.sending || session?.status === 'archived' || voice.active
+  const recording = voice.phase === 'recording'
+  const micLabel = recording ? uiText('结束录音') : voice.active ? uiText('取消听写') : uiText('语音输入')
   const creator = session?.mode === 'creator'
   const ModeIcon = creator ? WandSparkles : Crane
   const roles = (adapter.roleOptions ?? []).map(({ binding, name, description }) => ({
@@ -70,7 +67,7 @@ export function AgentComposerToolbar({ adapter, session, nodes, references, onTo
       trigger.current = field
       setMenu('mention')
     } else {
-      setMenu(previous => previous === 'mention' || previous === 'dictation' ? null : previous)
+      setMenu(previous => previous === 'mention' ? null : previous)
     }
   }, [adapter.draft])
   useEffect(() => {
@@ -100,10 +97,6 @@ export function AgentComposerToolbar({ adapter, session, nodes, references, onTo
   }, [menu, current])
   useEffect(() => {
     if (!menu || menu === 'mention') return
-    if (menu === 'dictation') {
-      trigger.current?.form?.querySelector('textarea')?.focus()
-      return
-    }
     const active = popup.current?.querySelector<HTMLElement>('[aria-checked=true]')
     const target = active || popup.current?.querySelector<HTMLElement>('button:not(:disabled)')
     target?.focus({ preventScroll: true })
@@ -169,13 +162,12 @@ export function AgentComposerToolbar({ adapter, session, nodes, references, onTo
       case 'model':
       case 'models': return <AgentModelMenu adapter={adapter} current={current} list={view === 'models'}
         onNavigate={list => setMenu(list ? 'models' : 'model')} onDismiss={dismiss} onConfigure={() => { close(); onConfigure() }} />
-      case 'dictation': return <p className="vp-menu-hint" role="status">{dictationHint()}</p>
     }
   }
   return (
     <div className="vp-agent-tools" data-testid="desktop-agent-composer-footer" ref={container}
       onBlur={event => {
-        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget) && menu !== 'dictation') close()
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) close()
       }}>
       {adapter.onSelectMode && <button {...triggerProps('mode', uiText('会话模式'))} data-agent-composer-control="mode" disabled={frozen}>
         <ModeIcon size={16} /><span>{creator ? uiText('创造') : uiText('普通')}</span><ChevronDown className="vp-mode-caret" size={14} />
@@ -190,7 +182,10 @@ export function AgentComposerToolbar({ adapter, session, nodes, references, onTo
         title={adapter.modelLabel} disabled={frozen} data-agent-composer-control="model">
         <AgentModelIcon model={current} />
       </button>
-      <button {...triggerProps('dictation', uiText('系统听写'))} disabled={frozen}><Mic size={16} /></button>
+      <button type="button" data-agent-composer-control="dictation" aria-label={micLabel} title={micLabel}
+        disabled={frozen && !voice.active} aria-pressed={recording} onClick={() => { close(); voice.toggle() }}>
+        {recording ? <Square size={12} fill="currentColor" /> : <Mic size={16} />}
+      </button>
       {adapter.sending && adapter.onStop
         ? <button type="button" className="vp-agent-send" data-agent-composer-control="stop" aria-label={uiText('停止')} onClick={() => { close(); void adapter.onStop?.() }}>
           <Square size={12} fill="currentColor" />

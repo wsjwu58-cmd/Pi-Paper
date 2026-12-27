@@ -1,9 +1,8 @@
 import { t as uiText, useUiLanguage } from '@/lib/i18n'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { SoftCollapse, useSoftChange, useSoftPresence, useSoftValue } from './canvasMotion'
+import { canvasMotionDuration, SoftCollapse, useSoftChange, useSoftPresence, useSoftValue } from './canvasMotion'
 import { useQueryClient } from '@tanstack/react-query'
 import {
-  Bot,
   X,
   Send,
   Settings2,
@@ -27,6 +26,8 @@ import type { MemoryView, ModelInfo, SkillView } from '@/lib/types'
 import type { AgentThinkingLevel, DesktopAgentModel, DesktopAgentRoleOption, DesktopMemoryScope } from '@/desktop/desktop-bridge'
 import { SkillsPanel } from './SkillsPanel'
 import { AgentEmptyState } from './AgentEmptyState'
+import { AgentCatIcon } from './AgentCatIcon'
+import { useAgentDictation } from './useAgentDictation'
 import { ModelPicker } from '@/components/ui/ModelPicker'
 import { useCanvasStore } from './canvasStore'
 import { toastError, toastSuccess } from '@/components/ui/Toast'
@@ -95,7 +96,7 @@ export function AgentLauncher({ onOpen }: { onOpen: () => void }) {
         onClick={onOpen}
         className="group/agent-launcher relative z-0 inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full border border-zinc-300/50 bg-white p-1 text-xs text-zinc-950 shadow-[0_4px_12px_rgb(0_0_0_/_0.05)] transition-all duration-300 hover:border-zinc-400 hover:bg-white"
       >
-        <img alt="" className="vp-agent-launcher-icon size-8 object-contain" src="/paper-agent.svg" />
+        <AgentCatIcon size={27} />
       </button>
     </span>
   )
@@ -217,6 +218,17 @@ function WebAgentPanel({
   composerStateRef.current = { refs: composerRefs, skill: selectedSkill }
   const previousSelectedNodeIdsRef = useRef<Set<string>>(new Set())
   const chatScrollRef = useRef<HTMLDivElement>(null)
+  const draftField = useRef<HTMLTextAreaElement>(null)
+  const animateNextSend = useRef(false)
+  const enterUserBubble = useCallback((bubble: HTMLDivElement | null) => {
+    if (!bubble || !animateNextSend.current) return
+    animateNextSend.current = false
+    const duration = canvasMotionDuration(420)
+    if (duration) bubble.animate([
+      { opacity: 0.12, transform: 'translateY(16px) scale(.97)' },
+      { opacity: 1, transform: 'translateY(0) scale(1)' },
+    ], { duration, easing: 'cubic-bezier(.2,.75,.25,1)' })
+  }, [])
   const bottomRef = useRef<HTMLDivElement>(null)
   const sseAbortRef = useRef<AbortController | null>(null)
   const sendAbortRef = useRef<AbortController | null>(null)
@@ -260,9 +272,9 @@ function WebAgentPanel({
   })
 
   const panelSessionId = desktop ? desktopAdapter?.activeSessionId ?? null : sessionId
-  const panelMessages = desktop ? desktopAdapter?.messages ?? [] : messages
-  const panelDraft = desktop ? desktopAdapter?.draft ?? '' : input
-  const panelBusy = desktop ? desktopAdapter?.sending ?? false : busy
+  const panelMessages = desktop ? desktopAdapter.messages : messages
+  const panelDraft = desktop ? desktopAdapter.draft : input
+  const panelBusy = desktop ? desktopAdapter.sending : busy
   const desktopSession = desktopAdapter?.sessions.find((item) => item.sessionId === desktopAdapter.activeSessionId)
   const desktopSessionArchived = desktopSession?.status === 'archived'
   const panelSessionTitle = desktop
@@ -274,6 +286,10 @@ function WebAgentPanel({
     if (desktop) desktopAdapter?.onDraftChange(value)
     else setInput(value)
   }
+  const voice = useAgentDictation(
+    desktop && open && tab === 'chat' && !panelBusy && !desktopSessionArchived && !desktopAdapter.creating,
+    JSON.stringify([desktopAdapter?.projectId, panelSessionId]), language, draftField, setPanelDraft,
+  )
   const closePanel = () => {
     if (desktop) desktopAdapter?.onClose()
     else setOpen(false)
@@ -670,7 +686,7 @@ function WebAgentPanel({
 
   useEffect(() => {
     if (chatScrollRef.current) scrollChatToBottom(chatScrollRef.current)
-  }, [panelMessages, panelBusy])
+  }, [panelMessages, panelBusy, tab, open])
 
   // busy 结束后若逐字已追上仍卡住标记，做兜底清理
   useEffect(() => {
@@ -968,6 +984,7 @@ function WebAgentPanel({
   }, [confirmationClock, panelMessages])
 
   const send = async () => {
+    if (voice.active) return
     if (desktop) {
       const content = panelDraft.trim()
       if (!content || panelBusy || desktopSessionArchived || desktopAdapter?.creating) return
@@ -979,9 +996,11 @@ function WebAgentPanel({
       const selectedSkillId = selectedSkill
         ? String(selectedSkill.id)
         : composerRefs.find((ref) => ref.kind === 'skill')?.id.replace(/^skill:/, '')
+      animateNextSend.current = true
       const sent = desktopAdapter?.onSendWithReferences
         ? await desktopAdapter.onSendWithReferences({ selectedNodeIds, selectedSkillId })
         : (await desktopAdapter?.onSend?.(), true)
+      if (!sent) animateNextSend.current = false
       if (sent) {
         setComposerRefs((previous) => consumeSentNodeRefs(previous, new Set(selectedNodeIds))
           .filter((ref) => !selectedSkillId || ref.id !== `skill:${selectedSkillId}`))
@@ -1037,6 +1056,7 @@ function WebAgentPanel({
       setSessionTitle(content.slice(0, 48))
     }
     const turnId = `turn-${Date.now()}`
+    animateNextSend.current = true
     turnIdRef.current = turnId
     // 本轮一开始就标记为「需要逐字」，避免等事件时已同批贴全文
     setTypingTurnId(turnId)
@@ -1048,7 +1068,7 @@ function WebAgentPanel({
           role: 'user',
           type: 'text',
           content,
-          meta: { selectedNodeIds: sentNodeIds, nodeReferences, selectedSkillId: sentSkillId },
+          meta: { clientId: `user-${turnId}`, selectedNodeIds: sentNodeIds, nodeReferences, selectedSkillId: sentSkillId },
         },
         {
           id: turnId,
@@ -1205,7 +1225,7 @@ function WebAgentPanel({
         <div className={desktop ? 'flex min-w-0 items-center justify-between' : 'contents'}>
         <div className={desktop ? 'flex min-w-0 items-center gap-2.5' : 'flex items-center gap-2.5'}>
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#111] text-white">
-            <Bot size={16} />
+            <AgentCatIcon size={24} />
           </span>
           <div className={desktop ? 'min-w-0' : undefined}>
             <p className="max-w-[140px] truncate text-[14px] font-bold text-[#111]">{panelSessionTitle}</p>
@@ -1251,7 +1271,7 @@ function WebAgentPanel({
               <SquarePlus size={16} />
             </button>
           ) : (
-            <NavIcon tab="chat" current={tab} set={setTab} icon={Bot} label={uiText("对话")} />
+            <NavIcon tab="chat" current={tab} set={setTab} icon={AgentCatIcon} label={uiText("对话")} />
           )}
           <NavIcon tab="skills" current={tab} set={setTab} icon={BookOpen} label="Skills" />
           <NavIcon tab="drama" current={tab} set={setTab} icon={Clapperboard} label={uiText("短剧资产")} />
@@ -1327,17 +1347,18 @@ function WebAgentPanel({
                 {uiText("已加入 ")}{composerRefs.filter((ref) => ref.kind === 'node').length} {uiText("个参考节点，将随下一条消息发送")}</p>
             )}
 
-            {(desktop ? panelMessages.length === 0 && !panelBusy : messages.length === 0) && (
+            {!panelBusy && !panelMessages.some(isChatVisibleMessage) && (
               <AgentEmptyState onSuggestion={setPanelDraft} />
             )}
 
             {panelMessages.filter(isChatVisibleMessage).map((m) => (
-              <div key={m.id} className={`mb-4 flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+              <div key={m.meta?.clientId ?? m.id} data-agent-message={m.role} className={`mb-4 flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                 <div
+                  ref={m.role === 'user' && m.meta?.clientId ? enterUserBubble : undefined}
                   className={cn(
                     'max-w-[94%] px-1 py-1',
                     m.role === 'user'
-                      ? 'rounded-[18px] whitespace-pre-line bg-[#efefef] px-3.5 py-2.5 text-[15px] leading-[1.65] text-[#111]'
+                      ? 'origin-bottom-right rounded-[18px] whitespace-pre-line bg-[#efefef] px-3.5 py-2.5 text-[15px] leading-[1.65] text-[#111]'
                       : 'w-full min-w-0 text-[15px] leading-[1.7] text-[#222]',
                   )}
                 >
@@ -1418,9 +1439,11 @@ function WebAgentPanel({
             )}
 
             {panelBusy && (
-              <p role="status" className="mb-1 flex items-center gap-1.5 text-[12px] font-medium text-[#888]">
-                <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
-                {uiText("正在工作")}</p>
+              <div role="status" className="vp-agent-wait">
+                <img src="/paper-agent-cat.svg" alt="" width="40" height="35" />
+                <span className="sr-only">{uiText("正在工作")}</span>
+                <i /><i /><i />
+              </div>
             )}
             <div ref={bottomRef} />
           </div>
@@ -1434,8 +1457,19 @@ function WebAgentPanel({
               }}
             >
               {desktop && <AgentComposerTrim />}
-              {desktop && <div className="vp-agent-scope">
-                <Folder size={14} /><span className="truncate">{canvas?.canvas.name || uiText('当前画布')}</span>
+              {desktop && <div className="vp-agent-scope" data-voice={voice.phase}>
+                {voice.active ? <>
+                  <span className="vp-dictation-dot" />
+                  <span role="status">{voice.phase === 'requesting' ? uiText('正在请求麦克风权限…')
+                    : voice.phase === 'recording' ? uiText('正在录音') : uiText('正在本地识别…')}</span>
+                  {voice.phase === 'recording' && <span className="text-xs tabular-nums">
+                    {String(Math.floor(voice.seconds / 60)).padStart(2, '0')}:{String(voice.seconds % 60).padStart(2, '0')} / 01:00
+                  </span>}
+                  <button type="button" className="ml-auto" onClick={voice.cancel}>{uiText('取消')}</button>
+                </> : voice.error ? <>
+                  <span role="alert" className="text-xs leading-4">{voice.error}</span>
+                  <button type="button" aria-label={uiText('关闭')} className="ml-auto" onClick={voice.cancel}><X size={14} /></button>
+                </> : <><Folder size={14} /><span className="truncate">{canvas?.canvas.name || uiText('当前画布')}</span></>}
               </div>}
               <div className={desktop ? 'vp-agent-input' : 'relative rounded-lg border border-[var(--canvas-border)] bg-[color-mix(in_srgb,var(--canvas-surface)_88%,var(--canvas-surface-muted))] shadow-[0_8px_24px_rgba(15,23,42,0.08)] transition-colors focus-within:border-[var(--canvas-border-strong)] focus-within:ring-1 focus-within:ring-[var(--canvas-border)]'}>
                 {desktop && <><AgentComposerCorner start /><AgentComposerCorner /></>}
@@ -1448,7 +1482,7 @@ function WebAgentPanel({
                     setComposerRefs((prev) => prev.filter((x) => !(x.kind === ref.kind && x.id === ref.id)))
                   }}
                 />
-                {skillCommandQuery != null && (
+                {!voice.active && skillCommandQuery != null && (
                   <SkillCommandPicker
                     items={skillCommandItems}
                     loading={panelSkillsLoading}
@@ -1468,6 +1502,8 @@ function WebAgentPanel({
                     </div>
                   )}
                   <textarea
+                    ref={draftField}
+                    readOnly={voice.active}
                     value={panelDraft}
                     onChange={e => setPanelDraft(e.target.value)}
                     onKeyDown={e => {
@@ -1489,7 +1525,7 @@ function WebAgentPanel({
                 </div>
                 {desktop ? (
                   <AgentComposerToolbar adapter={desktopAdapter} session={desktopSession} nodes={canvasNodes}
-                    open={open} references={composerRefs}
+                    open={open} references={composerRefs} voice={voice}
                     onToggleNode={id => {
                       if (composerRefs.some(ref => ref.kind === 'node' && ref.id === id)) {
                         setComposerRefs(previous => previous.filter(ref => ref.kind !== 'node' || ref.id !== id))
@@ -1543,7 +1579,6 @@ function WebAgentPanel({
       {tab === 'skills' && (
         <SkillsPanel
           sessionId={panelSessionId}
-          onClose={closePanel}
           onBackToChat={() => setTab('chat')}
           desktopSkills={desktop ? panelSkills : undefined}
           loadedSkillIds={desktop ? desktopAdapter?.loadedSkillIds : undefined}

@@ -16,4 +16,15 @@ function isTrustedRendererUrl(value, developmentUrl) {
   }
 }
 
-module.exports = { isDesktopRendererRoute, isTrustedRendererUrl }
+function allowRendererPermission(permission, details, pageUrl, developmentUrl) {
+  if (!details?.isMainFrame || !isTrustedRendererUrl(pageUrl, developmentUrl)
+    || !isTrustedRendererUrl(details.requestingUrl, developmentUrl)) return false
+  if (permission === 'clipboard-sanitized-write' || permission === 'fullscreen') return true
+  if (permission !== 'media' || !new URL(pageUrl).pathname.startsWith('/canvas/')) return false
+  // Electron supplies a single type for a check and an array for a request.
+  return Array.isArray(details.mediaTypes)
+    ? details.mediaTypes.length === 1 && details.mediaTypes[0] === 'audio'
+    : details.mediaType === 'audio'
+}
+
+module.exports = { isDesktopRendererRoute, isTrustedRendererUrl, allowRendererPermission }

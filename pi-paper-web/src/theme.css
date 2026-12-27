@@ -211,7 +211,6 @@ html[data-theme='dark'] .vp-canvas-minimap {
   --xy-minimap-mask-background-color: rgb(7 12 20 / 60%);
   --xy-minimap-mask-stroke-color: #8194b2;
 }
-html[data-theme='dark'] .vp-agent-launcher-icon { filter: invert(1); }
 html[data-theme='dark'] .vp-agent-motion img[src$='paper-agent-cat.svg'] { filter: invert(1); }
 .vp-brand-mark[data-brand='openai'] img { transform: scale(1.4); }
 .vp-brand-mark[data-brand='elevenlabs'] img { transform: scale(2.6); }

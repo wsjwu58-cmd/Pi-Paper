@@ -137,7 +137,6 @@ function renderMarkdownLite(md: string) {
 
 export function SkillsPanel({
   sessionId,
-  onClose,
   onBackToChat,
   onApplied,
   desktopSkills,
@@ -146,7 +145,6 @@ export function SkillsPanel({
   onDesktopSkillsChanged,
 }: {
   sessionId: string | number | null
-  onClose: () => void
   onBackToChat: () => void
   onApplied?: (skill: SkillView) => void
   desktopSkills?: readonly SkillView[]
@@ -410,7 +408,7 @@ export function SkillsPanel({
               {uiText('另存为项目 Skill')}
             </button>
           )}
-          <button type="button" onClick={onClose} className="rounded-full p-1.5 text-[#888] hover:bg-black/[0.04]">
+          <button type="button" onClick={onBackToChat} aria-label={uiText('返回对话')} className="rounded-full p-1.5 text-[#888] hover:bg-black/[0.04]">
             <X size={18} />
           </button>
         </div>
@@ -506,7 +504,7 @@ export function SkillsPanel({
             <ArrowLeft size={18} />
           </button>
           <p className="flex-1 text-[15px] font-bold text-[#111]">{editingSkillId ? uiText("编辑 Skill") : uiText("新建 Skill")}</p>
-          <button type="button" onClick={onClose} className="rounded-full p-1.5 text-[#888] hover:bg-black/[0.04]">
+          <button type="button" onClick={onBackToChat} aria-label={uiText('返回对话')} className="rounded-full p-1.5 text-[#888] hover:bg-black/[0.04]">
             <X size={18} />
           </button>
         </div>
@@ -589,7 +587,7 @@ export function SkillsPanel({
             title={uiText("查看详情")}
           >
             <SlidersHorizontal size={14} /> {uiText("管理")}</button>
-          <button type="button" onClick={onClose} className="rounded-full p-1.5 text-[#888] hover:bg-black/[0.04]">
+          <button type="button" onClick={onBackToChat} aria-label={uiText('返回对话')} className="rounded-full p-1.5 text-[#888] hover:bg-black/[0.04]">
             <X size={16} />
           </button>
         </div>

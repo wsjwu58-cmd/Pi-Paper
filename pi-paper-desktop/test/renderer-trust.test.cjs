@@ -1,6 +1,21 @@
 const assert = require('node:assert/strict')
 const test = require('node:test')
-const { isDesktopRendererRoute, isTrustedRendererUrl } = require('../src/renderer-trust.cjs')
+const { isDesktopRendererRoute, isTrustedRendererUrl, allowRendererPermission } = require('../src/renderer-trust.cjs')
+
+test('dictation only grants audio on the trusted top-level canvas', () => {
+  const url = 'vibe://app/canvas/local-id'
+  const details = { requestingUrl: url, isMainFrame: true }
+  const allow = (request, page = url) => allowRendererPermission('media', { ...details, ...request }, page)
+  assert.ok(allow({ mediaTypes: ['audio'] }))
+  assert.ok(allow({ mediaType: 'audio' }))
+  for (const mediaTypes of [['audio', 'video'], ['video'], [], undefined]) assert.equal(allow({ mediaTypes }), false)
+  assert.equal(allow({ mediaType: 'video' }), false)
+  assert.equal(allow({ mediaTypes: ['audio'], isMainFrame: false }), false)
+  assert.equal(allow({ mediaTypes: ['audio'], requestingUrl: 'https://other.test/' }), false)
+  assert.equal(allow({ mediaTypes: ['audio'] }, 'vibe://app/workspace'), false)
+  assert.equal(allowRendererPermission('display-capture', details, url), false)
+  assert.ok(allowRendererPermission('clipboard-sanitized-write', details, url))
+})
 
 test('production navigation retains IPC trust on the original desktop SPA routes', () => {
   for (const route of ['/', '/workspace', '/history', '/marketplace', '/settings/providers', '/settings/mcp', '/canvas/01a0f505-2f16-7f7e-a243-fc56afba5d47']) {

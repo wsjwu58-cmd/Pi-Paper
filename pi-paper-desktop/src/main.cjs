@@ -55,7 +55,7 @@ const { deleteAgentNodes } = require('./agent-node-deletion.cjs')
 const { readAgentTaskAuthority } = require('./agent-task-authority.cjs')
 const { resolveCanvasNodeDefinitionGeneration } = require('./node-definition.cjs')
 const { createRecentProjectCatalog } = require('./recent-project-catalog.cjs')
-const { isDesktopRendererRoute, isTrustedRendererUrl: checkRendererUrl } = require('./renderer-trust.cjs')
+const { isDesktopRendererRoute, isTrustedRendererUrl: checkRendererUrl, allowRendererPermission } = require('./renderer-trust.cjs')
 const { resolveGenerationMediaReferences } = require('./reference-media.cjs')
 const { createDramaBatchTaskInput } = require('./drama-render-batch.cjs')
 const { exportNodeOutput } = require('./node-export.cjs')
@@ -1618,6 +1618,13 @@ async function restoreRecentProject() {
 }
 
 function registerContentSecurityPolicy() {
+  const allowed = (contents, permission, details) => Boolean(contents && contents === mainWindow?.webContents
+    && allowRendererPermission(permission, details, contents.getURL(), developmentUrl))
+  session.defaultSession.setPermissionCheckHandler((contents, permission, _origin, details) =>
+    allowed(contents, permission, details))
+  session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) =>
+    callback(allowed(contents, permission, details)))
+
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     if (details.resourceType !== 'mainFrame' || !isTrustedRendererUrl(details.url)) {
       callback({ responseHeaders: details.responseHeaders })

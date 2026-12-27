@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useReactFlow } from '@xyflow/react'
+import { AgentCatIcon } from '@/features/canvas/AgentCatIcon'
 import {
-  Bot, Check, ChevronDown, Clapperboard, Focus, Grid2x2,
+  Check, ChevronDown, Clapperboard, Focus, Grid2x2,
   Hand, Image as ImageIcon, Layers, Library, Mic, MousePointer2, Plus,
   Settings2, Type, Undo2, Upload,
 } from 'lucide-react'
@@ -71,7 +72,7 @@ export function DesktopCanvasChrome(props: ChromeProps) {
         <ChevronDown size={13} className="text-[#999]" />
       </button>
       <span className="mx-1 h-5 w-px bg-black/8" />
-      <IconButton title="Paper Agent" active={props.agentOpen} onClick={() => props.onAgentChange(!props.agentOpen)}><Bot size={17} /></IconButton>
+      <IconButton title="Paper Agent" active={props.agentOpen} onClick={() => props.onAgentChange(!props.agentOpen)}><AgentCatIcon /></IconButton>
       <IconButton title="素材库" active={props.assetsOpen} onClick={() => props.onAssetsChange(!props.assetsOpen)}><Library size={17} /></IconButton>
       <IconButton title="模型与 API Key" onClick={props.onOpenModels}><Settings2 size={17} /></IconButton>
     </div>

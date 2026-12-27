@@ -5,9 +5,12 @@ import path from 'node:path'
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  worker: { format: 'es' },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
+      // Voice input only needs the CPU WASM backend, including on machines without WebGPU.
+      'onnxruntime-web/webgpu': 'onnxruntime-web/wasm',
     },
   },
   server: {

@@ -72,6 +72,8 @@ export interface AgentChatMsg {
   type: string
   content: string
   meta?: {
+    /** Renderer-only key retained when a pending bubble gets its persisted ID. */
+    clientId?: string
     replyType?: string
     pipelineStage?: string
     suggestions?: AgentSuggestion[]

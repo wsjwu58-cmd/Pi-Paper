@@ -1,6 +1,5 @@
 import { t as uiText, useUiLanguage } from '@/lib/i18n'
 import {
-  Bot,
   Check,
   ChevronDown,
   CreditCard,
@@ -25,6 +24,7 @@ import { toastError, toastSuccess } from '@/components/ui/Toast'
 import { Modal } from '@/components/ui/Modal'
 import { cn } from '@/lib/cn'
 import { PublicationDialog } from './PublicationDialog'
+import { AgentCatIcon } from './AgentCatIcon'
 import { ThemeToggle } from '@/components/ui/ThemeToggle'
 import { LanguagePicker } from '@/components/ui/LanguagePicker'
 
@@ -146,7 +146,7 @@ export function CanvasTopBar({ desktopMode = false }: { desktopMode?: boolean })
           </div>
         </div>
         <div className="pointer-events-auto absolute right-4 top-4 z-30 flex h-11 items-center gap-1 rounded-[18px] border border-black/6 bg-white/95 px-1.5 shadow-[0_12px_40px_rgba(15,23,42,0.10)] backdrop-blur">
-          <TopIconButton title="Agent" active={agentOpen} onClick={() => setAgentOpen(!agentOpen)}><Bot size={17} /></TopIconButton>
+          <TopIconButton title="Agent" active={agentOpen} onClick={() => setAgentOpen(!agentOpen)}><AgentCatIcon size={20} /></TopIconButton>
           <TopIconButton title={uiText("素材库")} active={assetOpen} onClick={() => setAssetOpen(!assetOpen)}><Library size={17} /></TopIconButton>
           <TopIconButton title={uiText("导出画布")} onClick={() => void onExport()}><Download size={17} /></TopIconButton>
           <ThemeToggle />
@@ -220,7 +220,7 @@ export function CanvasTopBar({ desktopMode = false }: { desktopMode?: boolean })
             active={agentOpen}
             onClick={() => setAgentOpen(!agentOpen)}
           >
-            <Bot size={17} />
+            <AgentCatIcon size={20} />
           </TopIconButton>
           <TopIconButton
             title={uiText("素材库")}

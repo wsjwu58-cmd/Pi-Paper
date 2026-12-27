@@ -185,7 +185,7 @@ async function main() {
     await capture('01-agent-welcome.png')
     setStage('composer-hit-targets')
     const hitExpression = `(() => {
-      const selectors = ['会话模式', '添加参考', '对话设置', '用量', '选择 Agent 思考模型', '系统听写', '发送']
+      const selectors = ['会话模式', '添加参考', '对话设置', '用量', '选择 Agent 思考模型', '语音输入', '发送']
         .map(label => '.vp-agent-tools > button[aria-label="' + label + '"]');
       const panel = document.querySelector('.vp-agent-motion [role=separator][aria-orientation=vertical]')?.parentElement;
       return { panelWidth: panel?.getBoundingClientRect().width, items: selectors.map(selector => {

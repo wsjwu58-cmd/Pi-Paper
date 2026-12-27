@@ -394,7 +394,12 @@ function coalesceDesktopAssistantMessages(messages: AgentChatMsg[], replayableRu
 /** A started Run may already have reached the history cache before optimistic insertion. */
 export function upsertDesktopUserMessage(messages: AgentChatMsg[], incoming: AgentChatMsg): AgentChatMsg[] {
   const index = messages.findIndex((message) => message.id === incoming.id || sameRunMessage(message, incoming))
-  if (index < 0) return [...messages, incoming]
+  if (index < 0) {
+    const runId = incoming.meta?.runId
+    const reply = runId ? messages.findIndex(message => message.role === 'assistant' && message.meta?.runId === runId) : -1
+    if (reply >= 0) return [...messages.slice(0, reply), incoming, ...messages.slice(reply)]
+    return [...messages, incoming]
+  }
   return messages.map((message, position) => position === index
     ? { ...incoming, ...message, meta: { ...incoming.meta, ...message.meta } }
     : message)
