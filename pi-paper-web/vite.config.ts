@@ -5,6 +5,9 @@ import path from 'node:path'
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  // Discover the lazy worker dependency before the first recording so Vite
+  // doesn't reload the open canvas and discard the draft mid-dictation.
+  optimizeDeps: { include: ['@huggingface/transformers'] },
   worker: { format: 'es' },
   resolve: {
     alias: {
