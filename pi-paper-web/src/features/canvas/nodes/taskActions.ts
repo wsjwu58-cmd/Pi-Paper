@@ -180,7 +180,7 @@ export async function submitNodeTask(
   return res.taskId
 }
 
-/** Submit the original Compose node through the local FFmpeg task bridge. */
+/** Submit the original Compose node through the local task bridge. */
 export async function submitComposeNodeTask(nodeId: Id, inputNodeIds: string[]): Promise<string> {
   if (!isDesktopRuntime()) throw new Error(uiText("本地视频合成接口仅适用于桌面项目。"))
   const bridge = window.vibepaperDesktop

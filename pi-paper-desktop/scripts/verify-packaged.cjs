@@ -36,7 +36,7 @@ if (executableArg && appDirectoryArg) {
   throw new Error('Unsupported desktop package platform.')
 }
 fs.accessSync(executable)
-for (const script of ['smoke-package.cjs', 'smoke-agent-worker.cjs']) {
+for (const script of ['smoke-compose.cjs', 'smoke-package.cjs', 'smoke-agent-worker.cjs']) {
   const result = spawnSync(executable, [path.join(__dirname, script), appDirectory], {
     env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: 'inherit', windowsHide: true,
   })

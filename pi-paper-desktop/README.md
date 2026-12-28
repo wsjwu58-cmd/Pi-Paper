@@ -22,7 +22,7 @@ Pi-Paper 的单用户桌面版：使用 Electron 运行原 `pi-paper-web` 页面
 
 - Node.js **22.19.0 或更高版本**、npm，以及用于原前端锁文件的 pnpm。
 - 首次安装依赖需要联网；桌面正常启动无需 Java 微服务、Docker、PostgreSQL、Redis、Nacos、RocketMQ 或平台账户。
-- 本地视频合成及部分媒体处理需要 FFmpeg。可放入 `PATH`，或设置 `VIBEPAPER_FFMPEG_PATH` / `FFMPEG_PATH` 指向可执行文件；未找到时相关能力会显示不可用。
+- 桌面包内置 Mediabunny 和与目标架构匹配的 FFmpeg，无需首次启动下载。可用 `VIBEPAPER_FFMPEG_PATH` 或 `FFMPEG_PATH` 指定其他可执行文件。开发时请保留 npm 的平台可选依赖。
 - Windows 本地语音使用 SAPI；其他系统不能据此视为已支持该本地语音模型。
 
 从准备存放仓库的目录执行：
@@ -133,7 +133,11 @@ npm --prefix pi-paper-desktop run verify:packaged
 
 首次构建先为 `pi-main`、`pi-paper-web`、`pi-paper-desktop` 安装锁定依赖，运行 `node pi-paper-desktop/scripts/restore-model-data.cjs`，并构建 Pi telemetry、ai（`build:offline`）、agent-core；可参考 `.github/workflows/desktop-packages.yml`。构建使用 `assets/pi-model-data.snapshot.json` 中当前版本的公开模型目录，无凭据，也不因在线目录变化修改打包版本。该流程在三种原生系统打包并使用包内 Electron 检查 SQLite 画布恢复、Agent Skill 和会话片段重启恢复，不需要平台账号或开发工具随包安装。
 
-当前产物为开发验收包：Windows 尚无发行证书，macOS 使用 ad-hoc 签名，尚未 Apple 公证。安装包构建和 Worker 检查不代表完整 UI、真实供应商生成或三平台安装/卸载验收完成。现有本地 FFmpeg 操作继续读取用户配置或系统 FFmpeg，当前不随安装包分发 FFmpeg；本地模型服务同样需用户配置。
+当前产物为开发验收包：Windows 尚无发行证书，macOS 使用 ad-hoc 签名，尚未 Apple 公证。安装包构建和 Worker 检查不代表完整 UI、真实供应商生成或三平台安装/卸载验收完成。本地模型服务仍需用户配置。
+
+视频合成在生成 Worker 内执行。兼容的 H.264 片段直接拼接，其他片段按第一段的宽高比统一转码，长边最多 1920 像素，每秒 24 帧。有声和无声混排时补静音。
+
+构建时校验 FFmpeg 的 SHA-256。跨架构打包会通过 npm 获取另一架构的压缩包并校验摘要。应用资源 `app/vendor` 下包含 FFmpeg 的许可证、构建信息和源码链接，以及 Mediabunny 的许可证和源码链接。运行 `npm run verify:packaged` 时会清空合成测试进程的工具搜索路径和环境覆盖，用包内工具合成并解码两组片段，核对画面顺序、帧数、方向和音轨。
 
 Windows 卸载须同时清理程序文件及本安装拥有的应用注册项，并保留用户资料。普通卸载初始化时须确认当前目标目录至少有主程序或卸载器；找不到目标须停止报错，不能把空目录当作卸载成功。正式卸载在原完成页显示前检查主程序与卸载器已移除；有残留须报告失败，不能显示成功。升级使用原安装器的原子移动/替换流程，不套用普通卸载的目标存在/文件消失断言。静默卸载复用成功回调兜底；临时卸载副本的退出码不保证传回外层启动进程，应分别记录并核对最终文件和注册项。
 

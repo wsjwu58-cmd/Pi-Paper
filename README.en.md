@@ -135,7 +135,7 @@ Open **http://127.0.0.1:8080/vnc.html** and enter the generated noVNC password. 
 
 - Node.js **22.19.0 or newer**, npm, and pnpm for the frontend lockfile.
 - Network access for initial dependency installation and any cloud model calls you choose to make.
-- FFmpeg for local video composition and relevant media processing. Set `VIBEPAPER_FFMPEG_PATH` / `FFMPEG_PATH`, or make FFmpeg available on `PATH`.
+- Desktop builds from this source include offline video composition. Connect at least two completed video nodes to a Compose node. No separate FFmpeg installation is required.
 - Agent dictation uses a bundled offline model and requires microphone access. Local text-to-speech on Windows uses SAPI.
 
 Desktop startup does not require Java services, Docker, PostgreSQL, Redis, Nacos, RocketMQ, or a platform account. Installers are available from [GitHub Releases](https://github.com/wsjwu58-cmd/Pi-Paper/releases/tag/v0.1.1). Close the app and back up your projects before upgrading.

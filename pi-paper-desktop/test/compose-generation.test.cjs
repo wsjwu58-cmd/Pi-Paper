@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict')
-const { spawnSync } = require('node:child_process')
+const { execFileSync } = require('node:child_process')
+const { smokeCompose } = require('../scripts/smoke-compose.cjs')
 const nativeFs = require('node:fs')
 const fs = require('node:fs/promises')
 const os = require('node:os')
@@ -26,7 +27,7 @@ async function openProject(t) {
   return { store, ...opened }
 }
 
-async function completeVideoTask(store, project, nodeId, index, canvasVersion) {
+async function completeVideoTask(store, project, nodeId, index, canvasVersion, color) {
   const task = await store.createTask({
     projectId: project.projectId,
     canvasId: project.canvasId,
@@ -42,7 +43,10 @@ async function completeVideoTask(store, project, nodeId, index, canvasVersion) {
   const claimed = await store.claimNextTask(project.projectId)
   assert.equal(claimed.task.taskId, task.taskId)
   const resultPath = path.join(claimed.outputDirectory, 'result.mp4')
-  await fs.writeFile(resultPath, MP4_HEADER)
+  if (color) {
+    execFileSync(resolveFfmpegPath(), ['-v', 'error', '-f', 'lavfi', '-i', `color=c=${color}:s=320x240:d=0.5:r=24`,
+      '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', resultPath], { windowsHide: true })
+  } else await fs.writeFile(resultPath, MP4_HEADER)
   await store.recordTaskSucceeded(project.projectId, task.taskId, `generated/${task.taskId}/result.mp4`)
   return task
 }
@@ -63,8 +67,8 @@ async function saveComposeGraph(store, project, nodes, version = 0) {
 test('compose task snapshots connected successful video outputs and keeps compose as its modality', async (t) => {
   const { store, directory, project } = await openProject(t)
   await saveComposeGraph(store, project, [node('video-a', 'video'), node('video-b', 'video'), node('compose', 'compose')])
-  const sourceA = await completeVideoTask(store, project, 'video-a', 'a', 1)
-  const sourceB = await completeVideoTask(store, project, 'video-b', 'b', 1)
+  const sourceA = await completeVideoTask(store, project, 'video-a', 'a', 1, 'red')
+  const sourceB = await completeVideoTask(store, project, 'video-b', 'b', 1, 'blue')
 
   const task = await store.createTask({
     projectId: project.projectId,
@@ -92,12 +96,17 @@ test('compose task snapshots connected successful video outputs and keeps compos
   assert.equal(paths[1], path.join(directory, '.vibepaper', 'generated', sourceA.taskId, 'result.mp4'))
 
   const outputPath = path.join(claimed.outputDirectory, 'result.mp4')
-  await fs.writeFile(outputPath, MP4_HEADER)
-  await store.recordTaskSucceeded(project.projectId, task.taskId, `generated/${task.taskId}/result.mp4`)
+  const result = await composeVideos({ taskId: task.taskId, outputDirectory: claimed.outputDirectory, inputPaths: paths },
+    { resolveFfmpegPath: () => null })
+  await store.recordTaskSucceeded(project.projectId, task.taskId, result.outputPath)
+  const decoded = execFileSync(resolveFfmpegPath(), ['-v', 'error', '-xerror', '-i', outputPath,
+    '-vf', 'scale=1:1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], { windowsHide: true })
+  assert.equal(decoded.length, 24 * 3)
+  assert.ok(decoded[2] > 200 && decoded.at(-3) > 200)
   assert.deepEqual(await store.resolveTaskOutputForPreview(project.projectId, task.taskId), {
     filePath: await fs.realpath(outputPath),
     mimeType: 'video/mp4',
-    sizeBytes: MP4_HEADER.length,
+    sizeBytes: (await fs.stat(outputPath)).size,
   })
   const search = await store.searchTasks(project.projectId, { modality: 'compose', status: 'succeeded' })
   assert.equal(search.total, 1)
@@ -283,39 +292,8 @@ test('project database v6 migrates tasks without losing task events and admits c
   assert.equal((await store.getTask(project.projectId, task.taskId)).status, 'queued')
 })
 
-test('compose worker uses FFmpeg to transcode and concatenate real local MP4 inputs', { timeout: 120_000 }, async (t) => {
-  const ffmpeg = resolveFfmpegPath()
-  if (!ffmpeg) return t.skip('FFmpeg is not installed in this environment.')
-  const root = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'vibepaper-compose-worker-'))
-  t.after(() => fs.rm(root, { recursive: true, force: true }))
-  const generated = path.join(root, 'generated')
-  const outputId = '99999999-9999-4999-8999-999999999999'
-  const inputIds = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222']
-  const outputDirectory = path.join(generated, outputId)
-  await fs.mkdir(outputDirectory, { recursive: true })
-  const inputPaths = []
-  for (let index = 0; index < inputIds.length; index += 1) {
-    const inputDirectory = path.join(generated, inputIds[index])
-    await fs.mkdir(inputDirectory)
-    const inputPath = path.join(inputDirectory, 'result.mp4')
-    const color = index === 0 ? 'red' : 'blue'
-    const created = spawnSync(ffmpeg, [
-      '-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', `color=c=${color}:s=320x240:d=0.5:r=24`,
-      '-an', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', inputPath,
-    ], { encoding: 'utf8', timeout: 30_000, windowsHide: true })
-    assert.equal(created.status, 0, created.stderr || created.error?.message)
-    inputPaths.push(inputPath)
-  }
-
-  const result = await composeVideos({ taskId: outputId, outputDirectory, inputPaths })
-  assert.equal(result.outputPath, `generated/${outputId}/result.mp4`)
-  const outputPath = path.join(outputDirectory, 'result.mp4')
-  const outputStat = await fs.stat(outputPath)
-  assert.ok(outputStat.size > 0)
-  const decoded = spawnSync(ffmpeg, [
-    '-hide_banner', '-loglevel', 'error', '-i', outputPath, '-f', 'null', '-',
-  ], { encoding: 'utf8', timeout: 30_000, windowsHide: true })
-  assert.equal(decoded.status, 0, decoded.stderr || decoded.error?.message)
+test('offline composition preserves compatible packets and normalizes mixed orientation and missing audio', { timeout: 120_000 }, async () => {
+  await smokeCompose(path.resolve(__dirname, '..'), false)
 })
 
 test('compose maps missing FFmpeg and process failures to visible model-unavailable errors', async (t) => {

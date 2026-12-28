@@ -134,7 +134,7 @@ docker compose up -d --build --wait --wait-timeout 180
 
 - Node.js **22.19.0 或更新版本**、npm，以及用于前端锁文件的 pnpm。
 - 首次安装依赖，以及用户主动选择的云端模型调用，需要网络连接。
-- 本地视频合成与相关媒体处理需要 FFmpeg。设置 `VIBEPAPER_FFMPEG_PATH` / `FFMPEG_PATH`，或将 FFmpeg 加入 `PATH`。
+- 从当前源码构建的桌面包内置视频合成工具。连接至少两个已生成的视频节点即可离线合成，无需另装 FFmpeg。
 - Agent 语音输入使用随包提供的离线识别模型，需要麦克风权限。Windows 本地语音合成使用 SAPI。
 
 桌面启动无需 Java 服务、Docker、PostgreSQL、Redis、Nacos、RocketMQ 或平台账户。可从 [GitHub Releases](https://github.com/wsjwu58-cmd/Pi-Paper/releases/tag/v0.1.1) 下载安装包。升级前请关闭应用并备份项目。

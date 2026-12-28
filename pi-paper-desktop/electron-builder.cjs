@@ -18,7 +18,7 @@ module.exports = {
     'dist/agent-worker.cjs', 'dist/extension-host-worker.cjs', 'dist/pi-official-media.cjs', 'dist/plugin-template-graph.cjs', 'dist/plugin-preset.cjs',
     'dist/creator-runtime.cjs', 'dist/digital-human.ts',
     'dist/mcp-launcher.cjs', 'dist/mcp-stdio.cjs',
-    'renderer/**/*', 'assets/app-icon.*',
+    'renderer/**/*', 'assets/app-icon.*', 'vendor/*.txt',
   ],
   artifactName: 'Pi-Paper-${version}-${os}-${arch}.${ext}',
   publish: null,
@@ -49,6 +49,11 @@ module.exports = {
     notarize: true,
   },
   dmg: { sign: true },
+  async afterPack({ electronPlatformName, arch, appOutDir, packager }) {
+    const targetArch = require('electron-builder').Arch[arch]
+    const { stageFfmpeg } = require('./scripts/stage-ffmpeg.cjs')
+    await stageFfmpeg(path.join(packager.getResourcesDir(appOutDir), 'app'), electronPlatformName, targetArch)
+  },
   afterSign({ electronPlatformName, appOutDir, packager }) {
     if (electronPlatformName === 'darwin') {
       // Missing notarization credentials must never produce a public release.

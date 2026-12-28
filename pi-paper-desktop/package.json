@@ -23,9 +23,11 @@
     "start": "electron ."
   },
   "devDependencies": {
+    "@seankit/ffmpeg": "9.0.2",
     "electron": "44.4.4",
     "electron-builder": "26.15.3",
-    "esbuild": "0.28.1"
+    "esbuild": "0.28.1",
+    "mediabunny": "1.66.8"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.1"

@@ -2,6 +2,7 @@ const fs = require('node:fs/promises')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 const { build } = require('esbuild')
+const { stageFfmpeg } = require('./stage-ffmpeg.cjs')
 
 const desktopRoot = path.resolve(__dirname, '..')
 const webRoot = path.resolve(desktopRoot, '..', 'pi-paper-web')
@@ -50,6 +51,18 @@ async function main() {
     external: ['node:*'], nodePaths: [path.join(desktopRoot, 'node_modules')],
     legalComments: 'none', sourcemap: false,
   })
+  await build({
+    entryPoints: [path.join(desktopRoot, 'src', 'compose-mp4.cjs')],
+    outfile: path.join(appRoot, 'src', 'compose-mp4.cjs'),
+    bundle: true, platform: 'node', format: 'cjs', target: 'node22.19',
+    external: ['node:*'], legalComments: 'inline',
+  })
+  await stageFfmpeg(appRoot)
+  const vendor = path.join(appRoot, 'vendor')
+  await fs.copyFile(path.join(desktopRoot, 'node_modules', 'mediabunny', 'LICENSE'), path.join(vendor, 'Mediabunny-LICENSE.txt'))
+  const versionSpec = require('../package.json').devDependencies.mediabunny
+  await fs.writeFile(path.join(vendor, 'Mediabunny-source.txt'),
+    `Mediabunny ${versionSpec} (MPL-2.0) source: https://registry.npmjs.org/mediabunny/-/mediabunny-${versionSpec}.tgz\n`)
   await fs.mkdir(path.join(appRoot, 'dist'), { recursive: true })
   for (const filename of ['agent-worker.cjs', 'extension-host-worker.cjs', 'creator-runtime.cjs', 'digital-human.ts', 'pi-official-media.cjs', 'plugin-template-graph.cjs', 'plugin-preset.cjs', 'mcp-launcher.cjs', 'mcp-stdio.cjs']) {
     await fs.copyFile(path.join(desktopRoot, 'dist', filename), path.join(appRoot, 'dist', filename))

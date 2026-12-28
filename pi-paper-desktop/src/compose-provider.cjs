@@ -101,7 +101,12 @@ function resolveFfmpegPath(options = {}) {
   // and explicit FFMPEG_PATH override before falling back to discovery.
   const configured = (env.VIBEPAPER_FFMPEG_PATH || env.FFMPEG_PATH || '').trim()
   if (configured && isFile(configured, platform !== 'win32')) return configured
-  const onPath = findOnPath(platform === 'win32' ? 'ffmpeg' : 'ffmpeg', env, platform)
+  const binary = platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'
+  const bundled = path.join(__dirname, '..', 'vendor', 'ffmpeg', 'bin', binary)
+  if (isFile(bundled, true)) return bundled
+  const development = path.join(__dirname, '..', 'node_modules', '@seankit', `ffmpeg-${platform}-${process.arch}`, 'bin', binary)
+  if (isFile(development, true)) return development
+  const onPath = findOnPath('ffmpeg', env, platform)
   if (onPath) return onPath
   if (platform === 'win32') {
     const winGet = findWinGetFfmpeg(env)
@@ -192,6 +197,56 @@ function runAndCheck(execute, ffmpegPath, args, timeoutMs, failureMessage) {
   }
 }
 
+async function transcodeClips({ ffmpegPath, execute, validateMp4, inputPaths, clips, workDirectory, temporaryOutput }) {
+  const normalized = []
+  const withAudio = clips.some((clip) => clip?.audio !== false)
+  // Follow the first clip's orientation and bound the cost of mixed-format exports.
+  const first = clips[0]
+  const scale = first ? Math.min(1, 1920 / Math.max(first.width, first.height)) : 1
+  const even = (value) => Math.max(2, Math.round(value * scale / 2) * 2)
+  const width = even(first?.width || 1280)
+  const height = even(first?.height || 720)
+  const filter = `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24`
+  for (const [index, filePath] of inputPaths.entries()) {
+    // PCM avoids a new AAC encoder delay at every join. Encode audio once at export.
+    const outputPath = path.join(workDirectory, `norm_${index}.mov`)
+    const duration = clips[index]?.duration
+    const seconds = Number.isFinite(duration) && duration > 0 ? Math.max(1, Math.round(duration * 24)) / 24 : null
+    const silent = withAudio && clips[index]?.audio === false
+    runAndCheck(execute, ffmpegPath, [
+      '-y', '-v', 'error', '-protocol_whitelist', 'file', '-format_whitelist', 'mov,matroska,webm', '-i', filePath,
+      ...(silent ? ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo'] : []),
+      '-map', '0:v:0', '-vf', filter, '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+      ...(withAudio ? [
+        '-map', silent ? '1:a:0' : '0:a:0?', '-af', seconds ? `aresample=48000:async=1:first_pts=0,apad,atrim=duration=${seconds}` : 'apad',
+        '-c:a', 'pcm_s16le', '-ar', '48000', '-ac', '2', ...(seconds ? [] : ['-shortest']),
+      ] : ['-an']),
+      outputPath,
+    ], 180_000, `第 ${index + 1} 段视频转码失败`)
+    if (!await validateMp4(outputPath)) {
+      throw new ComposeFailure('MODEL_UNAVAILABLE', `第 ${index + 1} 段视频转码失败：中间文件无效。`)
+    }
+    normalized.push(outputPath)
+  }
+
+  const listFile = path.join(workDirectory, 'concat.txt')
+  await fs.writeFile(listFile, normalized.map((filePath) => `file '${path.basename(filePath)}'\n`).join(''), { encoding: 'utf8', mode: 0o600 })
+  const concatArgs = ['-y', '-f', 'concat', '-safe', '0', '-i', listFile, '-c:v', 'copy', '-c:a', 'aac', temporaryOutput]
+  let concat = execute(ffmpegPath, concatArgs, 180_000)
+  if (concat.error || concat.status !== 0 || !await validateMp4(temporaryOutput)) {
+    await fs.rm(temporaryOutput, { force: true })
+    const fallbackArgs = [
+      '-y', '-f', 'concat', '-safe', '0', '-i', listFile,
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', temporaryOutput,
+    ]
+    concat = execute(ffmpegPath, fallbackArgs, 240_000)
+    if (concat.error || concat.status !== 0 || !await validateMp4(temporaryOutput)) {
+      const detail = errorTail(concat)
+      throw new ComposeFailure('MODEL_UNAVAILABLE', `视频拼接失败${detail ? `：${detail}` : ''}`)
+    }
+  }
+}
+
 async function composeVideos(job, overrides = {}) {
   const resolveFfmpeg = overrides.resolveFfmpegPath ?? resolveFfmpegPath
   const execute = overrides.runFfmpeg ?? runFfmpeg
@@ -210,9 +265,6 @@ async function composeVideos(job, overrides = {}) {
   }
 
   const inputPaths = await validateInputPaths(job.inputPaths, outputRoot)
-  const ffmpegPath = resolveFfmpeg()
-  if (!ffmpegPath) throw new ComposeFailure('MODEL_UNAVAILABLE', '合成需要 ffmpeg，请安装后重试。')
-
   const workDirectory = path.join(outputDirectory, '_compose_inputs')
   const workInfo = await fs.lstat(workDirectory).catch(() => null)
   if (workInfo?.isSymbolicLink() || (workInfo && !workInfo.isDirectory())) {
@@ -222,37 +274,16 @@ async function composeVideos(job, overrides = {}) {
   await fs.mkdir(workDirectory)
 
   const temporaryOutput = path.join(outputDirectory, `.result-${randomUUID()}.mp4`)
-  const normalized = []
   try {
-    for (let index = 0; index < inputPaths.length; index += 1) {
-      const outputPath = path.join(workDirectory, `norm_${index}.mp4`)
-      runAndCheck(execute, ffmpegPath, [
-        '-y', '-i', inputPaths[index],
-        '-vf', 'scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,fps=24',
-        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ar', '44100', '-ac', '2', '-shortest',
-        outputPath,
-      ], 180_000, `第 ${index + 1} 段视频转码失败`)
-      if (!await validateMp4(outputPath)) {
-        throw new ComposeFailure('MODEL_UNAVAILABLE', `第 ${index + 1} 段视频转码失败：输出不是有效 MP4。`)
-      }
-      normalized.push(outputPath)
-    }
-
-    const listFile = path.join(workDirectory, 'concat.txt')
-    await fs.writeFile(listFile, normalized.map((filePath) => `file '${path.basename(filePath)}'\n`).join(''), { encoding: 'utf8', mode: 0o600 })
-    const concatArgs = ['-y', '-f', 'concat', '-safe', '0', '-i', listFile, '-c', 'copy', temporaryOutput]
-    let concat = execute(ffmpegPath, concatArgs, 180_000)
-    if (concat.error || concat.status !== 0 || !await validateMp4(temporaryOutput)) {
+    const { inspectClip, remuxCompatibleClips } = require('./compose-mp4.cjs')
+    const clips = []
+    for (const filePath of inputPaths) clips.push(await inspectClip(filePath).catch(() => null))
+    const copied = await remuxCompatibleClips(inputPaths, clips, temporaryOutput)
+    if (!copied || !await validateMp4(temporaryOutput)) {
       await fs.rm(temporaryOutput, { force: true })
-      const fallbackArgs = [
-        '-y', '-f', 'concat', '-safe', '0', '-i', listFile,
-        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', temporaryOutput,
-      ]
-      concat = execute(ffmpegPath, fallbackArgs, 240_000)
-      if (concat.error || concat.status !== 0 || !await validateMp4(temporaryOutput)) {
-        const detail = errorTail(concat)
-        throw new ComposeFailure('MODEL_UNAVAILABLE', `视频拼接失败${detail ? `：${detail}` : ''}`)
-      }
+      const ffmpegPath = resolveFfmpeg()
+      if (!ffmpegPath) throw new ComposeFailure('MODEL_UNAVAILABLE', '缺少内置 ffmpeg 转码工具，请修复安装或配置 FFmpeg 路径。')
+      await transcodeClips({ ffmpegPath, execute, validateMp4, inputPaths, clips, workDirectory, temporaryOutput })
     }
 
     const outputInfo = await fs.lstat(temporaryOutput).catch(() => null)
